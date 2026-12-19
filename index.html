@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online Gallery (demo)</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d1d1f;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+canvas{display:block;touch-action:none}
+[hidden]{display:none!important}
+#start{position:fixed;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(24,24,26,.86);color:#f1f1ee}
+#start div{max-width:440px}
+#start h1{font:400 44px/1.1 "Iowan Old Style",Palatino,Georgia,serif;margin:0 0 14px}
+#start p,#start li{font-size:16px;line-height:1.5;margin:0 0 8px}
+#start ul{padding-left:18px;margin:16px 0 24px}
+#go{font:inherit;font-size:16px;padding:12px 22px;border:0;background:#f1f1ee;color:#1d1d1f;cursor:pointer}
+#go:hover{background:#fff}
+#go:focus-visible,#close:focus-visible,#pad button:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.5);pointer-events:none}
+#info{position:fixed;right:24px;bottom:24px;z-index:2;width:min(360px,calc(100% - 32px));padding:24px 26px 22px;background:#f8f8f6;color:#1d1d1f;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#info h2{margin:0 28px 6px 0;font:italic 400 26px/1.2 "Iowan Old Style",Palatino,Georgia,serif}
+#info p{margin:0 0 10px;font-size:15px;line-height:1.5}
+#info .by{font-weight:600}
+#info .med{color:#5b5b60}
+#info dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:16px 0 0;padding-top:14px;border-top:1px solid #d6d6d2;font-size:15px}
+#info dt{color:#5b5b60}
+#info dd{margin:0}
+#close{position:absolute;top:10px;right:12px;width:36px;height:36px;border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:#1d1d1f}
+#pad{display:none;position:fixed;left:16px;bottom:24px;z-index:2;flex-direction:column;gap:10px}
+#pad button{width:60px;height:60px;border:0;border-radius:50%;background:rgba(255,255,255,.75);font-size:22px;touch-action:none}
+@media (pointer:coarse){#pad{display:flex}}
+</style>
+</head>
+<body>
+<div id="dot" hidden></div>
+<div id="pad"><button data-k="KeyW" aria-label="Walk forward">▲</button><button data-k="KeyS" aria-label="Walk back">▼</button></div>
+
+<div id="start"><div>
+  <h1>Online Gallery</h1>
+  <p>A first demo room. Walk around and click a painting to read its label.</p>
+  <ul>
+    <li>W A S D to walk, Shift to walk faster</li>
+    <li>Move the mouse (or drag with your finger) to look around</li>
+    <li>Esc releases the mouse</li>
+  </ul>
+  <button id="go">Enter the gallery</button>
+</div></div>
+
+<aside id="info" hidden role="dialog" aria-labelledby="title">
+  <button id="close" aria-label="Close label">×</button>
+  <h2 id="title"></h2>
+  <p class="by"><span id="artist"></span>, <span id="year"></span></p>
+  <p class="med" id="medium"></p>
+  <p id="desc"></p>
+  <dl><dt>Price</dt><dd id="price"></dd><dt>Contact</dt><dd id="contact"></dd></dl>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+// ---- Paintings: edit this list to change the exhibition -------------------
+// wall: back | front | left | right.  at: position along that wall in metres (0 = middle).
+const ART = [
+  {title:'Slow Tide', artist:'Mara Voss', year:2025, medium:'Oil on canvas', desc:'Layers of blue and chalk white, built up over one winter.', price:'$1,200', contact:'mara@example.com', w:2.2, h:1.6, wall:'back', at:-6},
+  {title:'Paper Moons', artist:'Ilia Beridze', year:2024, medium:'Acrylic on canvas', desc:'A circle for every night the painter stayed up late.', price:'$900', contact:'ilia@example.com', w:1.6, h:2.0, wall:'back', at:0},
+  {title:'Field Notes No. 4', artist:'Nino Kapanadze', year:2026, medium:'Gouache on paper', desc:'Fast marks from a notebook, enlarged to wall size.', price:'$650', contact:'nino@example.com', w:2.2, h:1.6, wall:'back', at:6},
+  {title:'Quiet Machine', artist:'Tomas Reyes', year:2023, medium:'Archival digital print', desc:'Soft geometric shapes that look like a machine at rest.', price:'$300', contact:'tomas@example.com', w:1.8, h:1.4, wall:'left', at:-3},
+  {title:'Orange Hour', artist:'Lea Hartmann', year:2025, medium:'Oil on board', desc:'The last light of the day, reduced to a few strong shapes.', price:'$1,500', contact:'lea@example.com', w:1.8, h:1.4, wall:'left', at:3},
+  {title:'Stripes for Tuesday', artist:'Sam Okoye', year:2024, medium:'Acrylic on canvas', desc:'Bands of colour that shift as you walk past.', price:'$800', contact:'sam@example.com', w:1.8, h:1.4, wall:'right', at:-3},
+  {title:'Low Light', artist:'Ana Rossi', year:2026, medium:'Mixed media', desc:'Torn paper and paint, lit from below.', price:'$1,100', contact:'ana@example.com', w:1.8, h:1.4, wall:'right', at:3},
+  {title:'Untitled (Window)', artist:'Davit Lomidze', year:2022, medium:'Oil on canvas', desc:'A window with nothing in it, which is the point.', price:'Not for sale', contact:'davit@example.com', w:2.4, h:1.6, wall:'front', at:0}
+];
+
+// ---- Setup ------------------------------------------------------------------
+const W = 20, D = 14, H = 4.2;
+const $ = id => document.getElementById(id);
+let renderer;
+try { renderer = new THREE.WebGLRenderer({antialias:true}); }
+catch (e) { document.body.innerHTML = '<p style="color:#fff;padding:24px">This browser cannot run 3D (WebGL). Try Chrome, Firefox, Edge or Safari.</p>'; throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const cv = renderer.domElement;
+document.body.prepend(cv);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe9eaec);
+const cam = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
+cam.rotation.order = 'YXZ';
+cam.position.set(0, 1.65, 5);
+
+const mat = c => new THREE.MeshLambertMaterial({color: c});
+function box(w, h, d, c, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+  m.position.set(x, y, z); scene.add(m); return m;
+}
+
+// Floor (wood planks drawn on a canvas, so no image files are needed)
+const fc = document.createElement('canvas'); fc.width = fc.height = 256;
+const fg = fc.getContext('2d');
+for (let i = 0; i < 8; i++) { fg.fillStyle = `hsl(28,${18 + i * 2}%,${44 + (i % 3) * 4}%)`; fg.fillRect(i * 32 + 1, 0, 30, 256); }
+const ft = new THREE.CanvasTexture(fc); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(W / 2, D / 2);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({map: ft}));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+// Walls, ceiling, bench
+box(W, H, 0.2, 0xeceef0, 0, H / 2, -D / 2 - 0.1);
+box(W, H, 0.2, 0xeceef0, 0, H / 2, D / 2 + 0.1);
+box(0.2, H, D, 0xeceef0, -W / 2 - 0.1, H / 2, 0);
+box(0.2, H, D, 0xeceef0, W / 2 + 0.1, H / 2, 0);
+box(W, 0.2, D, 0xf7f7f7, 0, H + 0.1, 0);
+box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+[[-5, -3], [5, -3], [-5, 3], [5, 3]].forEach(([x, z]) => {
+  const l = new THREE.PointLight(0xfff4e6, 0.35, 18); l.position.set(x, H - 0.4, z); scene.add(l);
+});
+
+// ---- Placeholder artwork drawn in code (replace with real images later) --------
+const PAL = [['#1d3557','#457b9d','#f1faee','#e63946'], ['#264653','#2a9d8f','#e9c46a','#f4a261'],
+             ['#3d405b','#e07a5f','#f2cc8f','#81b29a'], ['#2b2d42','#8d99ae','#edf2f4','#ef233c']];
+function rng(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function makeArt(i, w, h) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w);
+  const g = c.getContext('2d'), r = rng(i * 977 + 13), p = PAL[i % 4], n = 14;
+  g.fillStyle = p[2]; g.fillRect(0, 0, c.width, c.height);
+  for (let k = 0; k < n; k++) {
+    g.globalAlpha = 0.55 + r() * 0.4; g.fillStyle = p[Math.floor(r() * 4)];
+    const x = r() * c.width, y = r() * c.height, s = 40 + r() * 160;
+    if (i % 3 === 0) { g.beginPath(); g.arc(x, y, s / 1.5, 0, 7); g.fill(); }
+    else if (i % 3 === 1) g.fillRect(x - s, (k / n) * c.height, s * 2.5, c.height / n + 4);
+    else { g.save(); g.translate(x, y); g.rotate(r() * 3); g.fillRect(-s / 2, -s / 4, s, s / 2); g.restore(); }
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+const picks = [];
+ART.forEach((a, i) => {
+  const g = new THREE.Group();
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(a.w + 0.16, a.h + 0.16, 0.06), mat(0x1b1b1c)); frame.position.z = 0.03; g.add(frame);
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(a.w, a.h), new THREE.MeshBasicMaterial({map: makeArt(i, a.w, a.h)}));
+  pic.position.z = 0.065; pic.userData = a; g.add(pic); picks.push(pic);
+  const [x, z, ry] = {back: [a.at, -D / 2, 0], front: [a.at, D / 2, Math.PI], left: [-W / 2, a.at, Math.PI / 2], right: [W / 2, a.at, -Math.PI / 2]}[a.wall];
+  g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g);
+});
+
+// ---- Controls ---------------------------------------------------------------
+const keys = {};
+let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
+
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+
+function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === cv; $('dot').hidden = !locked; });
+
+cv.addEventListener('pointerdown', e => { drag = true; moved = 0; lx = e.clientX; ly = e.clientY; });
+addEventListener('pointermove', e => {
+  let dx = 0, dy = 0;
+  if (locked) { dx = e.movementX; dy = e.movementY; }
+  else if (drag) { dx = e.clientX - lx; dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy); }
+  yaw -= dx * 0.003; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy * 0.003));
+});
+addEventListener('pointerup', e => {
+  if (!drag) return; drag = false;
+  if (moved > 6 || e.target !== cv) return;
+  const hit = pick(locked ? 0 : e.clientX / innerWidth * 2 - 1, locked ? 0 : -(e.clientY / innerHeight) * 2 + 1);
+  if (hit) openInfo(hit); else if (!locked) lockMouse();
+});
+
+const ray = new THREE.Raycaster();
+function pick(x, y) { ray.setFromCamera({x, y}, cam); const h = ray.intersectObjects(picks)[0]; return h ? h.object.userData : null; }
+
+function openInfo(a) {
+  if (document.exitPointerLock) document.exitPointerLock();
+  for (const k of ['title', 'artist', 'year', 'medium', 'desc', 'price', 'contact']) $(k).textContent = a[k];
+  $('info').hidden = false; infoOpen = true;
+}
+function closeInfo() { $('info').hidden = true; infoOpen = false; }
+$('close').addEventListener('click', closeInfo);
+$('go').addEventListener('click', () => { $('start').hidden = true; lockMouse(); });
+
+document.querySelectorAll('#pad button').forEach(b => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, () => { keys[k] = false; }));
+});
+
+// ---- Movement and render loop -------------------------------------------------
+function tryMove(dx, dz) {
+  const x = cam.position.x + dx, z = cam.position.z + dz;
+  const inBench = Math.abs(x) < 1.9 && Math.abs(z) < 0.85;
+  if (Math.abs(x) < W / 2 - 0.6 && Math.abs(z) < D / 2 - 0.6 && !inBench) { cam.position.x = x; cam.position.z = z; }
+}
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (!infoOpen && $('start').hidden) {
+    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 1.8 * dt;
+    const sp = 3 * dt * (keys.ShiftLeft || keys.ShiftRight ? 1.8 : 1);
+    tryMove((-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, 0);
+    tryMove(0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp);
+  }
+  cam.rotation.set(pitch, yaw, 0);
+  renderer.render(scene, cam);
+}
+function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize(); loop();
+</script>
+</body>
+</html>
