@@ -28,6 +28,8 @@ const ROOMS = [
 ];
 
 const ART = [
+  // Front wall of the main hall (behind you when you enter)
+  {type:'photo', title:'The Cyclist', artist:'Your Name', year:2026, img:'art/iosebidze80.jpg', medium:'Photograph', desc:'A person stands with a bicycle in front of a worn wall in the city.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'hall', wall:'front', at:0},
   // Back wall (in front of you when you enter)
   {title:'Two Seated Nudes', artist:'Giorgio de Chirico', year:'-', img:'art/1343111766_large-image_giorgiodechiricoreproductiontwoseatednude1926035large.jpg', medium:'Oil on canvas', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:-6},
   {title:'The Nude Maja', artist:'Francisco de Goya', year:'1797-1800', img:'art/Goya_Maja_naga2.jpg', medium:'Oil on canvas', desc:'One of Goya\'s best known paintings. It is now in the Prado Museum in Madrid.', price:'Not for sale', contact:'-', h:1.2, wall:'back', at:0},
