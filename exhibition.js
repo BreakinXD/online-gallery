@@ -18,9 +18,9 @@
 //        Leave it out to hear a soft generated test sound. music:false means no speaker in that room.
 // speaker (optional): {x:6, z:-5} = metres from the room centre. range (optional): how far the sound carries, default 14.
 const ROOMS = [
-  {id:'hall', name:'Main hall', x:0,   z:0, w:20, d:14, color:0xeceef0, doors:[{wall:'left', at:0}, {wall:'right', at:0}]},
-  {id:'west', name:'West room', x:-17, z:0, w:14, d:14, color:0x45474d, doors:[{wall:'right', at:0}]},
-  {id:'east', name:'East room', x:17,  z:0, w:14, d:14, color:0xcdd5cc, doors:[{wall:'left', at:0}]}
+  {id:'hall', name:'Main hall', x:0,   z:0, w:20, d:14, color:0xeceef0, music:['music/kingnothing.mp3'], doors:[{wall:'left', at:0}, {wall:'right', at:0}]},
+  {id:'west', name:'West room', x:-17, z:0, w:14, d:14, color:0x45474d, music:['music/sherman.mp3'], doors:[{wall:'right', at:0}]},
+  {id:'east', name:'East room', x:17,  z:0, w:14, d:14, color:0xcdd5cc, music:['music/weddingbells.mp3'], doors:[{wall:'left', at:0}]}
 ];
 
 const ART = [
