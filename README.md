@@ -16,10 +16,17 @@ A first-person 3D gallery that runs in the browser. Walk around and click a pain
 - Click a painting: open its label
 - Esc: close the label and release the mouse
 - M: show or hide the floor plan map
+- N: turn the music off and on (there is also a button under the room name)
 
 ## Rooms
 
 The rooms and doorways are listed in `ROOMS` at the top of `exhibition.js`. Each room has a position (`x`, `z`), a size (`w`, `d`), a wall colour and its doors. To add a room, copy a line, change its name and position so it touches another room, and give both rooms a door in the shared wall. Then use `room:'your-id'` in a painting to hang it there.
+
+## Music
+
+Every room has a speaker. The closer you are to it, the louder it is, and it fades out as you walk away. Without any setup you hear a soft generated test sound.
+
+To use your own music, put MP3 files in the `music` folder and add a playlist to the room in `exhibition.js`, for example `music:['music/hall-1.mp3','music/hall-2.mp3']`. The tracks play one after another. Use `music:false` for a silent room. Only use music you made or have the licence to use on a public website. Keep each file small (a few MB). Like images, music only works on your GitHub Pages link, not when you double-click `index.html`.
 
 ## Add your own artwork
 

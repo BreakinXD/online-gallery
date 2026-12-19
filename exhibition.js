@@ -14,6 +14,9 @@
 // Rooms. x, z = centre of the room in metres, w = width, d = depth, color = wall colour.
 // doors: a doorway in a wall (back, front, left or right) at position "at" along that wall (0 = middle).
 // Rooms that touch share a wall, so give both rooms a door at the same spot.
+// music: a playlist for that room, e.g. music:['music/a.mp3','music/b.mp3'] (files go in the music folder).
+//        Leave it out to hear a soft generated test sound. music:false means no speaker in that room.
+// speaker (optional): {x:6, z:-5} = metres from the room centre. range (optional): how far the sound carries, default 14.
 const ROOMS = [
   {id:'hall', name:'Main hall', x:0,   z:0, w:20, d:14, color:0xeceef0, doors:[{wall:'left', at:0}, {wall:'right', at:0}]},
   {id:'west', name:'West room', x:-17, z:0, w:14, d:14, color:0x45474d, doors:[{wall:'right', at:0}]},

@@ -33,11 +33,15 @@ canvas{display:block;touch-action:none}
 #room{position:fixed;left:16px;top:16px;z-index:1;padding:8px 14px;background:rgba(24,24,26,.65);color:#f1f1ee;font:400 17px/1.2 "Iowan Old Style",Palatino,Georgia,serif;pointer-events:none}
 #map{position:fixed;right:16px;top:16px;z-index:1;background:rgba(24,24,26,.55);pointer-events:none}
 @media (pointer:coarse){#map{width:150px;height:auto}}
+#mute{position:fixed;left:16px;top:58px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
+#mute:hover{background:rgba(24,24,26,.85)}
+#mute:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 </style>
 </head>
 <body>
 <div id="dot" hidden></div>
 <div id="room"></div>
+<button id="mute" hidden>Music on</button>
 <canvas id="map" aria-label="Floor plan"></canvas>
 <div id="pad"><button data-k="KeyW" aria-label="Walk forward">▲</button><button data-k="KeyS" aria-label="Walk back">▼</button></div>
 
@@ -47,7 +51,7 @@ canvas{display:block;touch-action:none}
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse, M shows or hides the map</li>
+    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on</li>
   </ul>
   <button id="go">Enter the gallery</button>
 </div></div>
@@ -174,7 +178,7 @@ ART.forEach((a, i) => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; });
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -204,7 +208,7 @@ function openInfo(a) {
 }
 function closeInfo() { $('info').hidden = true; infoOpen = false; }
 $('close').addEventListener('click', closeInfo);
-$('go').addEventListener('click', () => { $('start').hidden = true; lockMouse(); });
+$('go').addEventListener('click', () => { $('start').hidden = true; startAudio(); lockMouse(); });
 
 document.querySelectorAll('#pad button').forEach(b => {
   const k = b.dataset.k;
@@ -247,6 +251,69 @@ function hud() {
   mg.closePath(); mg.fill();
 }
 
+// ---- Sound: every room has a speaker. The closer you are, the louder it is. ---------------
+const RANGE = 14;                              // metres the sound carries (a room can set its own range)
+let AC = null, master = null, musicOn = true;
+const speakers = [];
+const CHORDS = [[220, 277.18, 329.63], [196, 233.08, 293.66], [261.63, 329.63, 392], [174.61, 220, 261.63]];
+
+ROOMS.forEach((room, i) => {
+  if (room.music === false) return;
+  const sp = room.speaker || {};
+  const x = room.x + (sp.x !== undefined ? sp.x : room.w / 2 - 1.8), z = room.z + (sp.z !== undefined ? sp.z : -room.d / 2 + 1.5);
+  const sg = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.3, 0.4), mat(0x1f2023)); body.position.y = 0.65; sg.add(body);
+  const woofer = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshBasicMaterial({color: 0x55575c})); woofer.position.set(0, 0.45, 0.205); sg.add(woofer);
+  const tweeter = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), new THREE.MeshBasicMaterial({color: 0x55575c})); tweeter.position.set(0, 1.0, 0.205); sg.add(tweeter);
+  sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(room.x - x, room.z - z); scene.add(sg);
+  solid(x - 0.25, x + 0.25, z - 0.25, z + 0.25);
+  speakers.push({room, x, z, i, out: null, pan: null, el: null, started: false});
+});
+
+function pad(s) {                              // soft generated test sound (a slow chord)
+  const f = CHORDS[s.i % CHORDS.length].concat(CHORDS[s.i % CHORDS.length][0] / 2);
+  f.forEach((hz, k) => {
+    const o = AC.createOscillator(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain();
+    o.type = 'sine'; o.frequency.value = hz; g.gain.value = 0.09;
+    lfo.frequency.value = 0.05 + k * 0.03; lg.gain.value = 0.05; lfo.connect(lg); lg.connect(g.gain);
+    o.connect(g); g.connect(s.out); o.start(); lfo.start();
+  });
+}
+function playlist(s, tracks) {                 // plays the room's files one after another, then starts again
+  const el = new Audio(); el.preload = 'none'; let n = 0; el.src = tracks[0];
+  el.addEventListener('ended', () => { n = (n + 1) % tracks.length; el.src = tracks[n]; el.play().catch(() => {}); });
+  AC.createMediaElementSource(el).connect(s.out); s.el = el;
+}
+function startAudio() {                        // must run after a click, so it starts from "Enter the gallery"
+  if (AC || !speakers.length) return;
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+  master = AC.createGain(); master.gain.value = 0.8; master.connect(AC.destination);
+  speakers.forEach(s => {
+    s.out = AC.createGain(); s.out.gain.value = 0;
+    if (AC.createStereoPanner) { s.pan = AC.createStereoPanner(); s.out.connect(s.pan); s.pan.connect(master); } else s.out.connect(master);
+    const m = s.room.music, tracks = typeof m === 'string' ? [m] : m;
+    if (Array.isArray(tracks) && tracks.length) playlist(s, tracks); else pad(s);
+  });
+  $('mute').hidden = false;
+}
+function setMusic(on) {
+  musicOn = on; master.gain.setTargetAtTime(on ? 0.8 : 0, AC.currentTime, 0.05);
+  $('mute').textContent = on ? 'Music on' : 'Music off';
+}
+$('mute').addEventListener('click', () => setMusic(!musicOn));
+document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? AC.suspend() : AC.resume(); });
+function audioUpdate() {
+  if (!AC) return;
+  const p = cam.position, rx = Math.cos(yaw), rz = -Math.sin(yaw), t = AC.currentTime;
+  speakers.forEach(s => {
+    const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
+    const g = Math.pow(Math.max(0, 1 - d / (s.room.range || RANGE)), 1.6);
+    s.out.gain.setTargetAtTime(g, t, 0.1);
+    if (s.pan) s.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (dx * rx + dz * rz) / Math.max(d, 1))), t, 0.1);
+    if (s.el && !s.started && g > 0.01) { s.started = true; s.el.play().catch(() => {}); }
+  });
+}
+
 // ---- Movement and render loop -------------------------------------------------
 const PR = 0.35;   // visitor radius
 function blocked(x, z) { return obstacles.some(o => x > o.x0 - PR && x < o.x1 + PR && z > o.z0 - PR && z < o.z1 + PR); }
@@ -268,6 +335,7 @@ function loop() {
   }
   cam.rotation.set(pitch, yaw, 0);
   hud();
+  audioUpdate();
   renderer.render(scene, cam);
 }
 function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }

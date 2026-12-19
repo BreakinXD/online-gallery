@@ -4,7 +4,7 @@
 - [x] Demo room: first-person walking, 8 paintings, click for label
 - [x] 1. Real artwork from image files
 - [x] 2. Floor plan, several rooms with doorways, small map
-- [ ] 3. Sound: music per room, quieter with distance, mute button
+- [x] 3. Sound: music per room, quieter with distance, mute button
 - [ ] 4. Photography, sculptures (3D models), video art
 - [ ] 5. Exhibition storytelling: entrance text, wall texts, suggested path
 - [ ] 6. Load a room made in Blender (.glb)
