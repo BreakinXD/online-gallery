@@ -29,13 +29,13 @@ const ROOMS = [
 
 const ART = [
   // Back wall (in front of you when you enter)
-  {title:'The Starry Night', artist:'Vincent van Gogh', year:1889, img:'art/starrynight.jpg', medium:'Oil on canvas', desc:'Painted in 1889 from the view outside his window at an asylum in Saint-Remy, France.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:-6},
-  {title:'The Scream', artist:'Edvard Munch', year:1893, img:'art/thescream.jpg', medium:'Tempera and crayon on cardboard', desc:'Munch made several versions of this image. This is the best known one.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:0},
-  {title:'The Last Supper', artist:'Leonardo da Vinci', year:'1495-1498', img:'art/thelastsupper.jpg', medium:'Tempera and oil on plaster', desc:'A wall painting in the dining hall of Santa Maria delle Grazie in Milan.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6},
+  {title:'Two Seated Nudes', artist:'Giorgio de Chirico', year:'-', img:'art/dechirico.jpg', medium:'Oil on canvas', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:-6},
+  {title:'The Nude Maja', artist:'Francisco de Goya', year:'1797-1800', img:'art/goya-maja.jpg', medium:'Oil on canvas', desc:'One of Goya\'s best known paintings. It is now in the Prado Museum in Madrid.', price:'Not for sale', contact:'-', h:1.2, wall:'back', at:0},
+  {title:'The Origin of the World', artist:'Gustave Courbet', year:1866, img:'art/origin-of-the-world.jpg', medium:'Oil on canvas', desc:'Painted in 1866. It is now in the Musee d\'Orsay in Paris.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6},
 
   // West room
-  {title:'Guernica', artist:'Pablo Picasso', year:1937, img:'art/PicassoGuernica.jpg', medium:'Oil on canvas', desc:'Picasso painted it in response to the bombing of the town of Guernica in the Spanish Civil War.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:-3},
-  {title:'Warlord', artist:'Unknown', year:'-', img:'art/warlord.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.5, room:'west', wall:'back', at:3},
+  {title:'Cemetery Entrance', artist:'Caspar David Friedrich', year:1825, img:'art/friedhof.jpg', medium:'Oil on canvas', desc:'Two tall gateposts frame the entrance to a cemetery.', price:'Not for sale', contact:'-', h:1.8, room:'west', wall:'back', at:-3},
+  {title:'The Monk by the Sea', artist:'Caspar David Friedrich', year:'1808-1810', img:'art/monk-by-the-sea.jpg', medium:'Oil on canvas', desc:'A lone figure stands in front of an empty sea and a huge sky.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:3},
 
   // East room
   {title:'Sulfur Surfer', artist:'Bladee', year:'-', img:'art/sulfursurfer.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:-3},
@@ -43,4 +43,11 @@ const ART = [
 
   // Sculpture (a test shape: replace it with model:'models/your-sculpture.glb')
   {type:'sculpture', title:'Knot No. 1', artist:'Placeholder', year:2026, medium:'Painted steel (test shape)', desc:'A test sculpture. Replace it with your own 3D model.', price:'Not for sale', contact:'you@example.com', room:'hall', x:-6, z:2, size:1.0, spin:true}
+
+  // Taken down for now. To hang one again, remove the // at the start of its line and add a comma at the end of the line before it.
+  // {title:'The Starry Night', artist:'Vincent van Gogh', year:1889, img:'art/starrynight.jpg', medium:'Oil on canvas', desc:'Painted in 1889 from the view outside his window at an asylum in Saint-Remy, France.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:-6}
+  // {title:'The Scream', artist:'Edvard Munch', year:1893, img:'art/thescream.jpg', medium:'Tempera and crayon on cardboard', desc:'Munch made several versions of this image. This is the best known one.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:0}
+  // {title:'The Last Supper', artist:'Leonardo da Vinci', year:'1495-1498', img:'art/thelastsupper.jpg', medium:'Tempera and oil on plaster', desc:'A wall painting in the dining hall of Santa Maria delle Grazie in Milan.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6}
+  // {title:'Guernica', artist:'Pablo Picasso', year:1937, img:'art/PicassoGuernica.jpg', medium:'Oil on canvas', desc:'Picasso painted it in response to the bombing of the town of Guernica in the Spanish Civil War.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:-3}
+  // {title:'Warlord', artist:'Unknown', year:'-', img:'art/warlord.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.5, room:'west', wall:'back', at:3}
 ];
