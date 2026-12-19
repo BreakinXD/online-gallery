@@ -11,12 +11,16 @@
 // Example with a real image: add  img:'art/slow-tide.jpg',  to a line.
 
 const ART = [
-  {title:'Sulfur Surfer', artist:'Bladee', year:2025, img:'art/6c9809a2434352295647e59d14094232.1000x1000x1.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.8, wall:'back', at:0},
-  {title:'Paper Moons', artist:'Ilia Beridze', year:2024, medium:'Acrylic on canvas', desc:'A circle for every night the painter stayed up late.', price:'$900', contact:'ilia@example.com', w:1.6, h:2.0, wall:'back', at:0},
-  {title:'Field Notes No. 4', artist:'Nino Kapanadze', year:2026, medium:'Gouache on paper', desc:'Fast marks from a notebook, enlarged to wall size.', price:'$650', contact:'nino@example.com', w:2.2, h:1.6, wall:'back', at:6},
-  {title:'Quiet Machine', artist:'Tomas Reyes', year:2023, medium:'Archival digital print', desc:'Soft geometric shapes that look like a machine at rest.', price:'$300', contact:'tomas@example.com', w:1.8, h:1.4, wall:'left', at:-3},
-  {title:'Orange Hour', artist:'Lea Hartmann', year:2025, medium:'Oil on board', desc:'The last light of the day, reduced to a few strong shapes.', price:'$1,500', contact:'lea@example.com', w:1.8, h:1.4, wall:'left', at:3},
-  {title:'Stripes for Tuesday', artist:'Sam Okoye', year:2024, medium:'Acrylic on canvas', desc:'Bands of colour that shift as you walk past.', price:'$800', contact:'sam@example.com', w:1.8, h:1.4, wall:'right', at:-3},
-  {title:'Low Light', artist:'Ana Rossi', year:2026, medium:'Mixed media', desc:'Torn paper and paint, lit from below.', price:'$1,100', contact:'ana@example.com', w:1.8, h:1.4, wall:'right', at:3},
-  {title:'Untitled (Window)', artist:'Davit Lomidze', year:2022, medium:'Oil on canvas', desc:'A window with nothing in it, which is the point.', price:'Not for sale', contact:'davit@example.com', w:2.4, h:1.6, wall:'front', at:0}
+  // Back wall (in front of you when you enter)
+  {title:'The Starry Night', artist:'Vincent van Gogh', year:1889, img:'art/starrynight.jpg', medium:'Oil on canvas', desc:'Painted in 1889 from the view outside his window at an asylum in Saint-Remy, France.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:-6},
+  {title:'The Scream', artist:'Edvard Munch', year:1893, img:'art/thescream.jpg', medium:'Tempera and crayon on cardboard', desc:'Munch made several versions of this image. This is the best known one.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:0},
+  {title:'The Last Supper', artist:'Leonardo da Vinci', year:'1495-1498', img:'art/thelastsupper.jpg', medium:'Tempera and oil on plaster', desc:'A wall painting in the dining hall of Santa Maria delle Grazie in Milan.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6},
+
+  // Left wall
+  {title:'Guernica', artist:'Pablo Picasso', year:1937, img:'art/PicassoGuernica.jpg', medium:'Oil on canvas', desc:'Picasso painted it in response to the bombing of the town of Guernica in the Spanish Civil War.', price:'Not for sale', contact:'-', h:1.4, wall:'left', at:-3},
+  {title:'Warlord', artist:'Unknown', year:'-', img:'art/warlord.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.5, wall:'left', at:3},
+
+  // Right wall
+  {title:'Sulfur Surfer', artist:'Bladee', year:'-', img:'art/sulfursurfer.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.6, wall:'right', at:-3},
+  {title:'Wedding Bells', artist:'Unknown', year:'-', img:'art/weddingbells.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.6, wall:'right', at:3}
 ];
