@@ -10,7 +10,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d1d1f;font-family:sy
 canvas{display:block;touch-action:none}
 [hidden]{display:none!important}
 #start{position:fixed;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(24,24,26,.86);color:#f1f1ee}
-#start div{max-width:440px}
+#start div{max-width:480px;max-height:100%;overflow:auto}
+#start .sub{font-size:18px;opacity:.8;margin:0 0 16px}
 #start h1{font:400 44px/1.1 "Iowan Old Style",Palatino,Georgia,serif;margin:0 0 14px}
 #start p,#start li{font-size:16px;line-height:1.5;margin:0 0 8px}
 #start ul{padding-left:18px;margin:16px 0 24px}
@@ -36,22 +37,25 @@ canvas{display:block;touch-action:none}
 #mute{position:fixed;left:16px;top:58px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
 #mute:hover{background:rgba(24,24,26,.85)}
 #mute:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#room small{display:block;margin-top:4px;font:13px system-ui,sans-serif;opacity:.8}
 </style>
 </head>
 <body>
 <div id="dot" hidden></div>
-<div id="room"></div>
+<div id="room"><span id="rn"></span><small id="rnext"></small></div>
 <button id="mute" hidden>Music on</button>
 <canvas id="map" aria-label="Floor plan"></canvas>
 <div id="pad"><button data-k="KeyW" aria-label="Walk forward">▲</button><button data-k="KeyS" aria-label="Walk back">▼</button></div>
 
 <div id="start"><div>
-  <h1>Online Gallery</h1>
-  <p>A first demo room. Walk around and click a painting to read its label.</p>
+  <h1 id="exTitle">Online Gallery</h1>
+  <p class="sub" id="exSub"></p>
+  <div id="exIntro"></div>
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
     <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on</li>
+    <li>The blue dotted line on the map is a suggested path</li>
   </ul>
   <button id="go">Enter the gallery</button>
 </div></div>
@@ -219,6 +223,36 @@ function addSculpture(a) {
 
 ART.forEach((a, i) => a.type === 'sculpture' ? addSculpture(a) : addWallWork(a, i));
 
+// ---- Entrance text and wall texts ------------------------------------------------
+document.title = EXHIBITION.title;
+$('exTitle').textContent = EXHIBITION.title; $('exSub').textContent = EXHIBITION.subtitle || '';
+(EXHIBITION.intro || []).forEach(t => { const p = document.createElement('p'); p.textContent = t; $('exIntro').appendChild(p); });
+
+function wallText(room) {                       // title and text written straight onto the wall
+  const t = room.text; if (!t) return;
+  const c = room.color, dark = ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11 < 110;
+  const CW = 800, pad = 30, TL = 70, BL = 44, cv = document.createElement('canvas'); cv.width = CW;
+  let g = cv.getContext('2d');
+  const wrap = (txt, font) => {
+    g.font = font; const lines = []; let cur = '';
+    txt.split(' ').forEach(w => { const test = cur ? cur + ' ' + w : w; if (g.measureText(test).width > CW - 2 * pad && cur) { lines.push(cur); cur = w; } else cur = test; });
+    lines.push(cur); return lines;
+  };
+  const tf = 'italic 58px Georgia, serif', bf = '32px system-ui, sans-serif';
+  const tl = wrap(t.title, tf), bl = wrap(t.body || '', bf), CH = pad * 2 + tl.length * TL + 16 + bl.length * BL;
+  cv.height = CH; g = cv.getContext('2d');
+  g.fillStyle = dark ? '#f1f1ee' : '#1d1d1f'; g.textBaseline = 'top';
+  g.font = tf; tl.forEach((l, i) => g.fillText(l, pad, pad + i * TL));
+  g.font = bf; bl.forEach((l, i) => g.fillText(l, pad, pad + tl.length * TL + 16 + i * BL));
+  const tex = new THREE.CanvasTexture(cv); tex.anisotropy = maxAniso;
+  const pw = t.width || 1.6, ph = pw * CH / CW;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({map: tex, transparent: true}));
+  const at = t.at !== undefined ? t.at : -(room.w / 2 - 1.4), o = WT / 2 + 0.01, hw = room.w / 2, hd = room.d / 2;
+  const [x, z, ry] = {back: [room.x + at, room.z - hd + o, 0], front: [room.x + at, room.z + hd - o, Math.PI], left: [room.x - hw + o, room.z + at, Math.PI / 2], right: [room.x + hw - o, room.z + at, -Math.PI / 2]}[t.wall || 'back'];
+  m.position.set(x, 1.8, z); m.rotation.y = ry; scene.add(m);
+}
+ROOMS.forEach(wallText);
+
 // ---- Controls ---------------------------------------------------------------
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
@@ -268,11 +302,34 @@ const bz0 = Math.min(...ROOMS.map(r => r.z - r.d / 2)), bz1 = Math.max(...ROOMS.
 const PAD = 8, MW = 240, sc = (MW - 2 * PAD) / (bx1 - bx0), MH = Math.round((bz1 - bz0) * sc + 2 * PAD);
 mapC.width = MW; mapC.height = MH;
 const mx = x => PAD + (x - bx0) * sc, mz = z => PAD + (z - bz0) * sc;
+const PATH = (EXHIBITION.path || ROOMS.map(r => r.id)).filter(id => ROOMS.some(r => r.id === id));
+const stops = {}; PATH.forEach((id, k) => { (stops[id] = stops[id] || []).push(k + 1); });
+function doorWorld(r, d) {
+  const hw = r.w / 2, hd = r.d / 2;
+  return {back: [r.x + d.at, r.z - hd], front: [r.x + d.at, r.z + hd], left: [r.x - hw, r.z + d.at], right: [r.x + hw, r.z + d.at]}[d.wall];
+}
+const route = [];                               // the suggested path as points on the map
+PATH.forEach((id, k) => {
+  const r = ROOMS.find(q => q.id === id);
+  if (k > 0) {
+    const prev = ROOMS.find(q => q.id === PATH[k - 1]);
+    const d = (prev.doors || []).map(dd => doorWorld(prev, dd)).find(([dx, dz]) => Math.abs(dx - r.x) <= r.w / 2 + 0.1 && Math.abs(dz - r.z) <= r.d / 2 + 0.1);
+    if (d) route.push(d);
+  }
+  route.push([r.x, r.z]);
+});
+let step = 0;
+function enterRoom(r) {
+  $('rn').textContent = r.name;
+  if (PATH[step + 1] === r.id) step++;
+  else if (PATH[step] !== r.id) { const k = PATH.indexOf(r.id, step); if (k >= 0) step = k; }
+  $('rnext').textContent = !PATH.length ? '' : PATH[step + 1] ? 'Next: ' + ROOMS.find(q => q.id === PATH[step + 1]).name : 'End of the suggested path';
+}
 let curRoom = null;
 function hud() {
   const p = cam.position;
   const r0 = ROOMS.find(r => Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.z - r.z) < r.d / 2);
-  if (r0 && r0 !== curRoom) { curRoom = r0; $('room').textContent = r0.name; }
+  if (r0 && r0 !== curRoom) { curRoom = r0; enterRoom(r0); }
   if (mapC.hidden) return;
   mg.clearRect(0, 0, MW, MH);
   ROOMS.forEach(r => {
@@ -290,6 +347,16 @@ function hud() {
   }));
   mg.fillStyle = '#1d1d1f';
   dots.forEach(q => { mg.beginPath(); mg.arc(mx(q.x), mz(q.z), 2.5, 0, 7); mg.fill(); });
+  if (route.length > 1) {
+    mg.save(); mg.setLineDash([5, 4]); mg.strokeStyle = '#2a6fdb'; mg.lineWidth = 2; mg.beginPath();
+    route.forEach((q, k) => k ? mg.lineTo(mx(q[0]), mz(q[1])) : mg.moveTo(mx(q[0]), mz(q[1]))); mg.stroke(); mg.restore();
+  }
+  mg.font = 'bold 10px system-ui,sans-serif'; mg.textAlign = 'center'; mg.textBaseline = 'middle';
+  Object.keys(stops).forEach(id => {
+    const r = ROOMS.find(q => q.id === id), t = stops[id].join(','), w = mg.measureText(t).width + 10;
+    mg.fillStyle = '#2a6fdb'; mg.fillRect(mx(r.x) - w / 2, mz(r.z) - 8, w, 16); mg.fillStyle = '#fff'; mg.fillText(t, mx(r.x), mz(r.z));
+  });
+  mg.textAlign = 'start'; mg.textBaseline = 'alphabetic';
   const px = mx(p.x), pz = mz(p.z), dx = -Math.sin(yaw), dz = -Math.cos(yaw);
   mg.fillStyle = '#d6322a'; mg.beginPath();
   mg.moveTo(px + dx * 9, pz + dz * 9); mg.lineTo(px - dx * 4 - dz * 5, pz - dz * 4 + dx * 5); mg.lineTo(px - dx * 4 + dz * 5, pz - dz * 4 - dx * 5);

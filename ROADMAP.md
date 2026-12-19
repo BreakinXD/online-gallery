@@ -6,7 +6,7 @@
 - [x] 2. Floor plan, several rooms with doorways, small map
 - [x] 3. Sound: music per room, quieter with distance, mute button
 - [x] 4. Photography, sculptures (3D models), video art
-- [ ] 5. Exhibition storytelling: entrance text, wall texts, suggested path
+- [x] 5. Exhibition storytelling: entrance text, wall texts, suggested path
 - [ ] 6. Load a room made in Blender (.glb)
 
 ## Phase B: accounts and content (needs a backend)

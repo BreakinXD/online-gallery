@@ -15,16 +15,29 @@
 // Tip: resize images to about 1600 pixels on the long side (JPG, under 1 MB) so the page loads fast.
 // Example with a real image: add  img:'art/slow-tide.jpg',  to a line.
 
+// The exhibition. title, subtitle and intro appear on the entrance screen before visitors walk in
+// (intro: one string per paragraph). path: the rooms in the order you suggest visiting them. A room can appear twice.
+const EXHIBITION = {
+  title: 'Bodies, Silence, Screens',
+  subtitle: 'A first exhibition',
+  intro: [
+    'Three rooms, three ways of looking. The first room is about bodies, the second about silence and distance, the third about images made for screens.',
+    'Walk at your own pace and click any work to read its label. The blue dotted line on the map shows a suggested path.'
+  ],
+  path: ['hall', 'west', 'hall', 'east']
+};
+
 // Rooms. x, z = centre of the room in metres, w = width, d = depth, color = wall colour.
 // doors: a doorway in a wall (back, front, left or right) at position "at" along that wall (0 = middle).
 // Rooms that touch share a wall, so give both rooms a door at the same spot.
 // music: a playlist for that room, e.g. music:['music/a.mp3','music/b.mp3'] (files go in the music folder).
 //        Leave it out to hear a soft generated test sound. music:false means no speaker in that room.
 // speaker (optional): {x:6, z:-5} = metres from the room centre. range (optional): how far the sound carries, default 14.
+// text (optional): {title:'..', body:'..'} is a wall text for the room. Add wall:'left' and at:0 to choose where it hangs (default: back wall, near the left corner).
 const ROOMS = [
-  {id:'hall', name:'Main hall', x:0,   z:0, w:20, d:14, color:0xeceef0, music:['music/kingnothing.mp3'], doors:[{wall:'left', at:0}, {wall:'right', at:0}]},
-  {id:'west', name:'West room', x:-17, z:0, w:14, d:14, color:0x45474d, music:['music/sherman.mp3'], doors:[{wall:'right', at:0}]},
-  {id:'east', name:'East room', x:17,  z:0, w:14, d:14, color:0xcdd5cc, music:['music/weddingbells.mp3'], doors:[{wall:'left', at:0}]}
+  {id:'hall', name:'Main hall', x:0,   z:0, w:20, d:14, color:0xeceef0, music:['music/kingnothing.mp3'], text:{title:'Bodies', body:'Three painters from three different periods look at the human body in their own way. Goya, Courbet and De Chirico hang side by side here. Behind you, a photograph brings the subject to the present day.', wall:'back', at:-8.6}, doors:[{wall:'left', at:0}, {wall:'right', at:0}]},
+  {id:'west', name:'West room', x:-17, z:0, w:14, d:14, color:0x45474d, music:['music/sherman.mp3'], text:{title:'Silence', body:'Caspar David Friedrich often painted people standing at the edge of something huge, like the sea or the gate of a graveyard. Very little moves in these pictures. They ask you to stand still and look.', wall:'left', at:0}, doors:[{wall:'right', at:0}]},
+  {id:'east', name:'East room', x:17,  z:0, w:14, d:14, color:0xcdd5cc, music:['music/weddingbells.mp3'], text:{title:'Screens', body:'The last room moves from paint to pixels. Digital images, a video and a 3D model share the space, and all of them were made to be seen on a screen.', wall:'right', at:-3.5}, doors:[{wall:'left', at:0}]}
 ];
 
 const ART = [

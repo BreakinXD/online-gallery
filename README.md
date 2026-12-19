@@ -38,6 +38,13 @@ Add `type:` to a line in `exhibition.js`:
 
 Click any of them to read the label. Like images, these only load on your GitHub Pages link.
 
+## Exhibition text and suggested path
+
+In `exhibition.js`:
+
+- `EXHIBITION` holds the title, subtitle and intro paragraphs shown on the entrance screen, and `path`, the order of rooms you suggest. The path is drawn as a blue dotted line on the map, and the room name shows what comes next.
+- Each room in `ROOMS` can have `text:{title:'..', body:'..'}`, a wall text written on its wall. Add `wall:'left'` and `at:0` to choose where it hangs.
+
 ## Add your own artwork
 
 1. Resize your image to about 1600 pixels on the long side (JPG, under 1 MB).
