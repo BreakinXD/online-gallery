@@ -40,11 +40,11 @@ const ART = [
   {title:'The Monk by the Sea', artist:'Caspar David Friedrich', year:'1808-1810', img:'art/themonkbythesea.jpg', medium:'Oil on canvas', desc:'A lone figure stands in front of an empty sea and a huge sky.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:3},
 
   // East room
+  {type:'video', title:'Graffiti Huevolution', artist:'Your Name', year:2026, video:'video/Graffiti%20Huevolution.mp4', medium:'Video', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.5, room:'east', wall:'right', at:0},
+  {type:'sculpture', title:'Frank', artist:'misterdevious', year:'-', model:'models/frank.glb', medium:'3D model', desc:'3D model by misterdevious on Sketchfab, licence CC BY-NC-SA 4.0. Used here for testing only.', price:'Not for sale', contact:'-', room:'east', x:0, z:2, size:1.3, spin:true},
   {title:'Sulfur Surfer', artist:'Bladee', year:'-', img:'art/sulfursurfer.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:-3},
   {title:'Wedding Bells', artist:'Unknown', year:'-', img:'art/weddingbells.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:3},
 
-  // Sculpture (a test shape: replace it with model:'models/your-sculpture.glb')
-  {type:'sculpture', title:'Knot No. 1', artist:'Placeholder', year:2026, medium:'Painted steel (test shape)', desc:'A test sculpture. Replace it with your own 3D model.', price:'Not for sale', contact:'you@example.com', room:'hall', x:-6, z:2, size:1.0, spin:true}
 
   // Taken down for now. To hang one again, remove the // at the start of its line and add a comma at the end of the line before it.
   // {title:'The Starry Night', artist:'Vincent van Gogh', year:1889, img:'art/starrynight.jpg', medium:'Oil on canvas', desc:'Painted in 1889 from the view outside his window at an asylum in Saint-Remy, France.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:-6}
@@ -52,4 +52,5 @@ const ART = [
   // {title:'The Last Supper', artist:'Leonardo da Vinci', year:'1495-1498', img:'art/thelastsupper.jpg', medium:'Tempera and oil on plaster', desc:'A wall painting in the dining hall of Santa Maria delle Grazie in Milan.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6}
   // {title:'Guernica', artist:'Pablo Picasso', year:1937, img:'art/PicassoGuernica.jpg', medium:'Oil on canvas', desc:'Picasso painted it in response to the bombing of the town of Guernica in the Spanish Civil War.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:-3}
   // {title:'Warlord', artist:'Unknown', year:'-', img:'art/warlord.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.5, room:'west', wall:'back', at:3}
+  // {type:'sculpture', title:'Knot No. 1', artist:'Placeholder', year:2026, medium:'Painted steel (test shape)', desc:'A test sculpture. Replace it with your own 3D model.', price:'Not for sale', contact:'you@example.com', room:'hall', x:-6, z:2, size:1.0, spin:true}
 ];
