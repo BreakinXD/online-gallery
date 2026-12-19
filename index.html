@@ -66,6 +66,7 @@ canvas{display:block;touch-action:none}
 </aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
 <script src="exhibition.js"></script>
 <script>
 'use strict';
@@ -148,31 +149,75 @@ function makeArt(i, w, h) {
   return new THREE.CanvasTexture(c);
 }
 
-const picks = [];
+const picks = [], dots = [], spinners = [], videos = [];
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
-// Size on the wall: height h (metres), width from the image shape. Large works are scaled down to fit.
+const gltfLoader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
+// Size on the wall: height h (metres), width from the image or video shape. Large works are scaled down to fit.
 function dims(a, ratio) {
   const h0 = a.h || 1.5, w0 = ratio ? h0 * ratio : (a.w || h0 * 1.3);
   const k = Math.min(1, 3.4 / w0, 2.6 / h0);
   return [w0 * k, h0 * k];
 }
-ART.forEach((a, i) => {
+const roomOf = a => ROOMS.find(r => r.id === (a.room || 'hall')) || ROOMS[0];
+
+// Paintings, photographs and video screens hang on a wall
+function addWallWork(a, i) {
+  const R = roomOf(a), photo = a.type === 'photo', video = a.type === 'video';
+  const bd = photo ? 0.34 : video ? 0.12 : 0.16, fcol = photo ? 0xf6f6f3 : video ? 0x0c0c0d : 0x1b1b1c;
   const [w, h] = dims(a);
   const g = new THREE.Group();
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.06), mat(0x1b1b1c)); frame.position.z = 0.03; g.add(frame);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + bd, h + bd, 0.06), mat(fcol)); frame.position.z = 0.03; g.add(frame);
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map: makeArt(i, w, h)}));
   pic.position.z = 0.065; pic.userData = a; g.add(pic); picks.push(pic);
-  const R = ROOMS.find(r => r.id === (a.room || 'hall')) || ROOMS[0], o = WT / 2, hw = R.w / 2, hd = R.d / 2;
+  const o = WT / 2, hw = R.w / 2, hd = R.d / 2;
   const [x, z, ry] = {back: [R.x + a.at, R.z - hd + o, 0], front: [R.x + a.at, R.z + hd - o, Math.PI], left: [R.x - hw + o, R.z + a.at, Math.PI / 2], right: [R.x + hw - o, R.z + a.at, -Math.PI / 2]}[a.wall];
-  g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g);
-  if (a.img) new THREE.TextureLoader().load(a.img, tex => {
-    const [w2, h2] = dims(a, tex.image.width / tex.image.height);
-    tex.anisotropy = maxAniso;
-    frame.geometry.dispose(); frame.geometry = new THREE.BoxGeometry(w2 + 0.16, h2 + 0.16, 0.06);
+  g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g); dots.push({x, z});
+  const refit = (w2, h2) => {
+    frame.geometry.dispose(); frame.geometry = new THREE.BoxGeometry(w2 + bd, h2 + bd, 0.06);
     pic.geometry.dispose(); pic.geometry = new THREE.PlaneGeometry(w2, h2);
-    pic.material.map = tex; pic.material.needsUpdate = true;
-  }, undefined, () => console.warn('Could not load ' + a.img + ', showing a placeholder instead.'));
-});
+  };
+  if (video && a.video) {
+    const v = document.createElement('video');
+    v.loop = true; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+    v.addEventListener('loadedmetadata', () => {
+      refit(...dims(a, v.videoWidth / v.videoHeight));
+      const vt = new THREE.VideoTexture(v); vt.minFilter = THREE.LinearFilter; vt.generateMipmaps = false;
+      pic.material.map = vt; pic.material.needsUpdate = true;
+    });
+    v.addEventListener('error', () => console.warn('Could not load ' + a.video + ', showing a placeholder instead.'));
+    v.src = a.video; videos.push({a, v, x, z});
+  } else if (a.img) {
+    new THREE.TextureLoader().load(a.img, tex => {
+      refit(...dims(a, tex.image.width / tex.image.height));
+      tex.anisotropy = maxAniso; pic.material.map = tex; pic.material.needsUpdate = true;
+    }, undefined, () => console.warn('Could not load ' + a.img + ', showing a placeholder instead.'));
+  }
+}
+
+// Sculptures stand on a plinth. Without a model file a test shape is shown.
+function addSculpture(a) {
+  const R = roomOf(a), x = R.x + (a.x || 0), z = R.z + (a.z || 0), PH = 0.9;
+  const plinth = box(0.7, PH, 0.7, 0xe8e8e5, x, PH / 2, z); solid(x - 0.35, x + 0.35, z - 0.35, z + 0.35);
+  plinth.userData = a; picks.push(plinth); dots.push({x, z});
+  const holder = new THREE.Group(); holder.position.set(x, PH, z); scene.add(holder);
+  if (a.spin) spinners.push(holder);
+  const finish = obj => obj.traverse(m => { if (m.isMesh) { m.userData = a; picks.push(m); } });
+  function testShape() {
+    const k = a.size || 1, m = new THREE.Mesh(new THREE.TorusKnotGeometry(0.3, 0.1, 100, 14), new THREE.MeshLambertMaterial({color: 0xc65d3b}));
+    m.scale.setScalar(k); m.position.y = 0.45 * k; holder.add(m); finish(m);
+  }
+  if (a.model && gltfLoader) {
+    gltfLoader.load(a.model, gltf => {
+      const model = gltf.scene, bb = new THREE.Box3().setFromObject(model), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      const k = Math.min((a.size || 1.2) / sz.y, 1.6 / Math.max(sz.x, sz.z));
+      model.scale.setScalar(k); model.position.set(-c.x * k, -bb.min.y * k, -c.z * k);
+      model.traverse(m => { if (m.isMesh && m.material && m.material.map) { m.material.map.encoding = THREE.LinearEncoding; m.material.needsUpdate = true; } });
+      holder.add(model); finish(model);
+    }, undefined, () => { console.warn('Could not load ' + a.model + ', showing a test shape instead.'); testShape(); });
+  } else testShape();
+}
+
+ART.forEach((a, i) => a.type === 'sculpture' ? addSculpture(a) : addWallWork(a, i));
 
 // ---- Controls ---------------------------------------------------------------
 const keys = {};
@@ -244,7 +289,7 @@ function hud() {
     mg.beginPath(); mg.moveTo(mx(x1), mz(z1)); mg.lineTo(mx(x2), mz(z2)); mg.stroke();
   }));
   mg.fillStyle = '#1d1d1f';
-  picks.forEach(pc => { const q = pc.parent.position; mg.beginPath(); mg.arc(mx(q.x), mz(q.z), 2.5, 0, 7); mg.fill(); });
+  dots.forEach(q => { mg.beginPath(); mg.arc(mx(q.x), mz(q.z), 2.5, 0, 7); mg.fill(); });
   const px = mx(p.x), pz = mz(p.z), dx = -Math.sin(yaw), dz = -Math.cos(yaw);
   mg.fillStyle = '#d6322a'; mg.beginPath();
   mg.moveTo(px + dx * 9, pz + dz * 9); mg.lineTo(px - dx * 4 - dz * 5, pz - dz * 4 + dx * 5); mg.lineTo(px - dx * 4 + dz * 5, pz - dz * 4 - dx * 5);
@@ -314,6 +359,18 @@ function audioUpdate() {
   });
 }
 
+function videoUpdate() {                       // video screens play (and make sound) only when you are near them
+  if (!videos.length || !$('start').hidden) return;
+  const p = cam.position;
+  videos.forEach(o => {
+    const d = Math.hypot(o.x - p.x, o.z - p.z), v = o.v;
+    if (d < 12) {
+      if (v.paused) v.play().catch(() => {});
+      if (o.a.sound) { v.muted = !musicOn; v.volume = Math.pow(Math.max(0, 1 - d / 12), 1.6); }
+    } else if (!v.paused) v.pause();
+  });
+}
+
 // ---- Movement and render loop -------------------------------------------------
 const PR = 0.35;   // visitor radius
 function blocked(x, z) { return obstacles.some(o => x > o.x0 - PR && x < o.x1 + PR && z > o.z0 - PR && z < o.z1 + PR); }
@@ -325,6 +382,7 @@ const clock = new THREE.Clock();
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.05);
+  spinners.forEach(o => { o.rotation.y += dt * 0.5; });
   if (!infoOpen && $('start').hidden) {
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
@@ -336,6 +394,7 @@ function loop() {
   cam.rotation.set(pitch, yaw, 0);
   hud();
   audioUpdate();
+  videoUpdate();
   renderer.render(scene, cam);
 }
 function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }

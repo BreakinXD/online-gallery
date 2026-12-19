@@ -1,0 +1,2 @@
+Put video files (MP4, H.264) in this folder. Keep each one small (under about 20 MB).
+Then add  video:'video/your-clip.mp4'  to a video work in exhibition.js.

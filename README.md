@@ -28,6 +28,16 @@ Every room has a speaker. The closer you are to it, the louder it is, and it fad
 
 To use your own music, put MP3 files in the `music` folder and add a playlist to the room in `exhibition.js`, for example `music:['music/hall-1.mp3','music/hall-2.mp3']`. The tracks play one after another. Use `music:false` for a silent room. Only use music you made or have the licence to use on a public website. Keep each file small (a few MB). Like images, music only works on your GitHub Pages link, not when you double-click `index.html`.
 
+## Photographs, video and sculptures
+
+Add `type:` to a line in `exhibition.js`:
+
+- `type:'photo'` shows the image with a white mat, like a framed photograph.
+- `type:'video'` shows a screen. Add `video:'video/your-clip.mp4'` (MP4, H.264, under about 20 MB). It plays when you are near it. Add `sound:true` if you want its sound, which gets quieter with distance.
+- `type:'sculpture'` puts an object on a plinth. Use `model:'models/your-sculpture.glb'` (export a .glb from Blender), `x` and `z` (metres from the room centre), `size` (height in metres) and `spin:true` to turn it slowly. Without a model you see a test shape.
+
+Click any of them to read the label. Like images, these only load on your GitHub Pages link.
+
 ## Add your own artwork
 
 1. Resize your image to about 1600 pixels on the long side (JPG, under 1 MB).

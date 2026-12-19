@@ -1,0 +1,2 @@
+Put 3D models (.glb files, exported from Blender) in this folder.
+Then add  model:'models/your-sculpture.glb'  to a sculpture in exhibition.js.

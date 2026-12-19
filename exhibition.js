@@ -7,6 +7,10 @@
 //   h   : height on the wall in metres (about 1.5 is a normal painting). The width follows the image shape.
 //   room: which room it hangs in (hall, west or east, see ROOMS below). Leave out for the main hall.
 //   wall: back | front | left | right      at: position along that wall in metres (0 = middle)
+//   type : leave it out for a painting. 'photo' = photograph with a white mat. 'video' = a screen (also needs video:'video/clip.mp4',
+//          add sound:true if it has sound). 'sculpture' = an object on a plinth in the middle of a room.
+//   sculpture only: model:'models/piece.glb' (a 3D model), x and z = metres from the room centre, size = height in metres, spin:true to turn slowly.
+//          Without a model you get a test shape.
 //
 // Tip: resize images to about 1600 pixels on the long side (JPG, under 1 MB) so the page loads fast.
 // Example with a real image: add  img:'art/slow-tide.jpg',  to a line.
@@ -35,5 +39,8 @@ const ART = [
 
   // East room
   {title:'Sulfur Surfer', artist:'Bladee', year:'-', img:'art/sulfursurfer.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:-3},
-  {title:'Wedding Bells', artist:'Unknown', year:'-', img:'art/weddingbells.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:3}
+  {title:'Wedding Bells', artist:'Unknown', year:'-', img:'art/weddingbells.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:3},
+
+  // Sculpture (a test shape: replace it with model:'models/your-sculpture.glb')
+  {type:'sculpture', title:'Knot No. 1', artist:'Placeholder', year:2026, medium:'Painted steel (test shape)', desc:'A test sculpture. Replace it with your own 3D model.', price:'Not for sale', contact:'you@example.com', room:'hall', x:-6, z:2, size:1.0, spin:true}
 ];
