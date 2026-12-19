@@ -57,21 +57,9 @@ canvas{display:block;touch-action:none}
 </aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="exhibition.js"></script>
 <script>
 'use strict';
-// ---- Paintings: edit this list to change the exhibition -------------------
-// wall: back | front | left | right.  at: position along that wall in metres (0 = middle).
-const ART = [
-  {title:'Slow Tide', artist:'Mara Voss', year:2025, medium:'Oil on canvas', desc:'Layers of blue and chalk white, built up over one winter.', price:'$1,200', contact:'mara@example.com', w:2.2, h:1.6, wall:'back', at:-6},
-  {title:'Paper Moons', artist:'Ilia Beridze', year:2024, medium:'Acrylic on canvas', desc:'A circle for every night the painter stayed up late.', price:'$900', contact:'ilia@example.com', w:1.6, h:2.0, wall:'back', at:0},
-  {title:'Field Notes No. 4', artist:'Nino Kapanadze', year:2026, medium:'Gouache on paper', desc:'Fast marks from a notebook, enlarged to wall size.', price:'$650', contact:'nino@example.com', w:2.2, h:1.6, wall:'back', at:6},
-  {title:'Quiet Machine', artist:'Tomas Reyes', year:2023, medium:'Archival digital print', desc:'Soft geometric shapes that look like a machine at rest.', price:'$300', contact:'tomas@example.com', w:1.8, h:1.4, wall:'left', at:-3},
-  {title:'Orange Hour', artist:'Lea Hartmann', year:2025, medium:'Oil on board', desc:'The last light of the day, reduced to a few strong shapes.', price:'$1,500', contact:'lea@example.com', w:1.8, h:1.4, wall:'left', at:3},
-  {title:'Stripes for Tuesday', artist:'Sam Okoye', year:2024, medium:'Acrylic on canvas', desc:'Bands of colour that shift as you walk past.', price:'$800', contact:'sam@example.com', w:1.8, h:1.4, wall:'right', at:-3},
-  {title:'Low Light', artist:'Ana Rossi', year:2026, medium:'Mixed media', desc:'Torn paper and paint, lit from below.', price:'$1,100', contact:'ana@example.com', w:1.8, h:1.4, wall:'right', at:3},
-  {title:'Untitled (Window)', artist:'Davit Lomidze', year:2022, medium:'Oil on canvas', desc:'A window with nothing in it, which is the point.', price:'Not for sale', contact:'davit@example.com', w:2.4, h:1.6, wall:'front', at:0}
-];
-
 // ---- Setup ------------------------------------------------------------------
 const W = 20, D = 14, H = 4.2;
 const $ = id => document.getElementById(id);
@@ -134,13 +122,28 @@ function makeArt(i, w, h) {
 }
 
 const picks = [];
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+// Size on the wall: height h (metres), width from the image shape. Large works are scaled down to fit.
+function dims(a, ratio) {
+  const h0 = a.h || 1.5, w0 = ratio ? h0 * ratio : (a.w || h0 * 1.3);
+  const k = Math.min(1, 3.4 / w0, 2.6 / h0);
+  return [w0 * k, h0 * k];
+}
 ART.forEach((a, i) => {
+  const [w, h] = dims(a);
   const g = new THREE.Group();
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(a.w + 0.16, a.h + 0.16, 0.06), mat(0x1b1b1c)); frame.position.z = 0.03; g.add(frame);
-  const pic = new THREE.Mesh(new THREE.PlaneGeometry(a.w, a.h), new THREE.MeshBasicMaterial({map: makeArt(i, a.w, a.h)}));
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.06), mat(0x1b1b1c)); frame.position.z = 0.03; g.add(frame);
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map: makeArt(i, w, h)}));
   pic.position.z = 0.065; pic.userData = a; g.add(pic); picks.push(pic);
   const [x, z, ry] = {back: [a.at, -D / 2, 0], front: [a.at, D / 2, Math.PI], left: [-W / 2, a.at, Math.PI / 2], right: [W / 2, a.at, -Math.PI / 2]}[a.wall];
   g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g);
+  if (a.img) new THREE.TextureLoader().load(a.img, tex => {
+    const [w2, h2] = dims(a, tex.image.width / tex.image.height);
+    tex.anisotropy = maxAniso;
+    frame.geometry.dispose(); frame.geometry = new THREE.BoxGeometry(w2 + 0.16, h2 + 0.16, 0.06);
+    pic.geometry.dispose(); pic.geometry = new THREE.PlaneGeometry(w2, h2);
+    pic.material.map = tex; pic.material.needsUpdate = true;
+  }, undefined, () => console.warn('Could not load ' + a.img + ', showing a placeholder instead.'));
 });
 
 // ---- Controls ---------------------------------------------------------------

@@ -1,0 +1,3 @@
+Put your artwork images (JPG or PNG) in this folder.
+Then add  img:'art/your-file-name.jpg'  to a painting in exhibition.js.
+Tip: about 1600 pixels on the long side, under 1 MB each.

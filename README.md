@@ -1,10 +1,13 @@
 # Online Gallery (demo)
 
-A first-person 3D gallery that runs in the browser. This demo has one room and eight placeholder paintings. Click a painting to see its label (title, artist, year, medium, description, price, contact).
+A first-person 3D gallery that runs in the browser. Walk around and click a painting to see its label (title, artist, year, medium, description, price, contact).
 
-## Run it
+## Files
 
-Open `index.html` in Chrome, Firefox, Edge or Safari. You need an internet connection, because the 3D library (Three.js) loads from a CDN.
+- `index.html`: the gallery itself
+- `exhibition.js`: the list of paintings (the file you edit)
+- `art/`: your image files
+- `ROADMAP.md`: the plan, piece by piece
 
 ## Controls
 
@@ -13,27 +16,19 @@ Open `index.html` in Chrome, Firefox, Edge or Safari. You need an internet conne
 - Click a painting: open its label
 - Esc: close the label and release the mouse
 
-## Change the paintings
+## Add your own artwork
 
-Open `index.html` and edit the `ART` list near the top of the script. Each painting has a title, artist, year, medium, description, price, contact, size (`w`, `h` in metres), the `wall` it hangs on (`back`, `front`, `left`, `right`) and its position `at` along that wall.
+1. Resize your image to about 1600 pixels on the long side (JPG, under 1 MB).
+2. Put it in the `art` folder, for example `art/slow-tide.jpg`.
+3. In `exhibition.js`, add `img:'art/slow-tide.jpg',` to that painting's line.
+4. Upload the changed files to GitHub. The frame fits the image shape automatically.
 
-The artwork is drawn by code for now. Real image support comes in a later step.
+Images only load from a web address, so test on your GitHub Pages link. If you double-click `index.html` on your computer, the placeholders show instead.
 
 ## Put it on GitHub
 
-1. Sign in at github.com and click **New repository**. Name it `online-gallery` and create it.
-2. On the new repository page, click **uploading an existing file**.
-3. Drag `index.html` and `README.md` into the page, then click **Commit changes**.
+Repository page > **Add file > Upload files**, drag in the files and the `art` folder, then **Commit changes**. A file with the same name replaces the old one.
 
-## Get a live link (GitHub Pages)
+## Live link (GitHub Pages)
 
-1. In the repository, open **Settings > Pages**.
-2. Under **Branch**, choose `main` and `/ (root)`, then click **Save**.
-3. After a minute or two, your gallery is live at `https://YOUR-USERNAME.github.io/online-gallery/`.
-
-## Next steps
-
-1. Load real paintings from image files, with a Blender-made room (exported as glTF)
-2. Weekly submissions and voting
-3. Gallery rentals and payments
-4. Music, then multiplayer and chat
+Settings > Pages > Branch `main`, `/ (root)`, Save. The gallery is at `https://YOUR-USERNAME.github.io/online-gallery/`.
