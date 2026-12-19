@@ -11,7 +11,7 @@
 // Example with a real image: add  img:'art/slow-tide.jpg',  to a line.
 
 const ART = [
-  {title:'Slow Tide', artist:'Mara Voss', year:2025, medium:'Oil on canvas', desc:'Layers of blue and chalk white, built up over one winter.', price:'$1,200', contact:'mara@example.com', w:2.2, h:1.6, wall:'back', at:-6},
+  {title:'Sulfur Surfer', artist:'haxa', year:2026,img:'art/6c9809a2434352295647e59d14094232.1000x1000x1.png', medium:'Oil on canvas', desc:'Layers of blue and chalk white, built up over one winter.', price:'$3,700', contact:'mara@example.com', w:2.2, h:1.6, wall:'back', at:-6},
   {title:'Paper Moons', artist:'Ilia Beridze', year:2024, medium:'Acrylic on canvas', desc:'A circle for every night the painter stayed up late.', price:'$900', contact:'ilia@example.com', w:1.6, h:2.0, wall:'back', at:0},
   {title:'Field Notes No. 4', artist:'Nino Kapanadze', year:2026, medium:'Gouache on paper', desc:'Fast marks from a notebook, enlarged to wall size.', price:'$650', contact:'nino@example.com', w:2.2, h:1.6, wall:'back', at:6},
   {title:'Quiet Machine', artist:'Tomas Reyes', year:2023, medium:'Archival digital print', desc:'Soft geometric shapes that look like a machine at rest.', price:'$300', contact:'tomas@example.com', w:1.8, h:1.4, wall:'left', at:-3},
