@@ -2,8 +2,8 @@
 
 ## Phase A: the walkable gallery (free, GitHub Pages)
 - [x] Demo room: first-person walking, 8 paintings, click for label
-- [ ] 1. Real artwork from image files
-- [ ] 2. Floor plan, several rooms with doorways, small map
+- [x] 1. Real artwork from image files
+- [x] 2. Floor plan, several rooms with doorways, small map
 - [ ] 3. Sound: music per room, quieter with distance, mute button
 - [ ] 4. Photography, sculptures (3D models), video art
 - [ ] 5. Exhibition storytelling: entrance text, wall texts, suggested path

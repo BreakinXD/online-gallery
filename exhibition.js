@@ -5,10 +5,20 @@
 //   img : the image file, e.g. 'art/slow-tide.jpg'  (put the file in the art folder)
 //         If you leave img out, or the file is not found, a colourful placeholder is shown.
 //   h   : height on the wall in metres (about 1.5 is a normal painting). The width follows the image shape.
+//   room: which room it hangs in (hall, west or east, see ROOMS below). Leave out for the main hall.
 //   wall: back | front | left | right      at: position along that wall in metres (0 = middle)
 //
 // Tip: resize images to about 1600 pixels on the long side (JPG, under 1 MB) so the page loads fast.
 // Example with a real image: add  img:'art/slow-tide.jpg',  to a line.
+
+// Rooms. x, z = centre of the room in metres, w = width, d = depth, color = wall colour.
+// doors: a doorway in a wall (back, front, left or right) at position "at" along that wall (0 = middle).
+// Rooms that touch share a wall, so give both rooms a door at the same spot.
+const ROOMS = [
+  {id:'hall', name:'Main hall', x:0,   z:0, w:20, d:14, color:0xeceef0, doors:[{wall:'left', at:0}, {wall:'right', at:0}]},
+  {id:'west', name:'West room', x:-17, z:0, w:14, d:14, color:0x45474d, doors:[{wall:'right', at:0}]},
+  {id:'east', name:'East room', x:17,  z:0, w:14, d:14, color:0xcdd5cc, doors:[{wall:'left', at:0}]}
+];
 
 const ART = [
   // Back wall (in front of you when you enter)
@@ -16,11 +26,11 @@ const ART = [
   {title:'The Scream', artist:'Edvard Munch', year:1893, img:'art/thescream.jpg', medium:'Tempera and crayon on cardboard', desc:'Munch made several versions of this image. This is the best known one.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:0},
   {title:'The Last Supper', artist:'Leonardo da Vinci', year:'1495-1498', img:'art/thelastsupper.jpg', medium:'Tempera and oil on plaster', desc:'A wall painting in the dining hall of Santa Maria delle Grazie in Milan.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6},
 
-  // Left wall
-  {title:'Guernica', artist:'Pablo Picasso', year:1937, img:'art/PicassoGuernica.jpg', medium:'Oil on canvas', desc:'Picasso painted it in response to the bombing of the town of Guernica in the Spanish Civil War.', price:'Not for sale', contact:'-', h:1.4, wall:'left', at:-3},
-  {title:'Warlord', artist:'Unknown', year:'-', img:'art/warlord.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.5, wall:'left', at:3},
+  // West room
+  {title:'Guernica', artist:'Pablo Picasso', year:1937, img:'art/PicassoGuernica.jpg', medium:'Oil on canvas', desc:'Picasso painted it in response to the bombing of the town of Guernica in the Spanish Civil War.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:-3},
+  {title:'Warlord', artist:'Unknown', year:'-', img:'art/warlord.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.5, room:'west', wall:'back', at:3},
 
-  // Right wall
-  {title:'Sulfur Surfer', artist:'Bladee', year:'-', img:'art/sulfursurfer.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.6, wall:'right', at:-3},
-  {title:'Wedding Bells', artist:'Unknown', year:'-', img:'art/weddingbells.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.6, wall:'right', at:3}
+  // East room
+  {title:'Sulfur Surfer', artist:'Bladee', year:'-', img:'art/sulfursurfer.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:-3},
+  {title:'Wedding Bells', artist:'Unknown', year:'-', img:'art/weddingbells.jpg', medium:'Digital artwork', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:3}
 ];

@@ -15,6 +15,11 @@ A first-person 3D gallery that runs in the browser. Walk around and click a pain
 - Mouse: look around (touch screens: drag to look, use the ▲ ▼ buttons to walk)
 - Click a painting: open its label
 - Esc: close the label and release the mouse
+- M: show or hide the floor plan map
+
+## Rooms
+
+The rooms and doorways are listed in `ROOMS` at the top of `exhibition.js`. Each room has a position (`x`, `z`), a size (`w`, `d`), a wall colour and its doors. To add a room, copy a line, change its name and position so it touches another room, and give both rooms a door in the shared wall. Then use `room:'your-id'` in a painting to hang it there.
 
 ## Add your own artwork
 

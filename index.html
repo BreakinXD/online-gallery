@@ -30,10 +30,15 @@ canvas{display:block;touch-action:none}
 #pad{display:none;position:fixed;left:16px;bottom:24px;z-index:2;flex-direction:column;gap:10px}
 #pad button{width:60px;height:60px;border:0;border-radius:50%;background:rgba(255,255,255,.75);font-size:22px;touch-action:none}
 @media (pointer:coarse){#pad{display:flex}}
+#room{position:fixed;left:16px;top:16px;z-index:1;padding:8px 14px;background:rgba(24,24,26,.65);color:#f1f1ee;font:400 17px/1.2 "Iowan Old Style",Palatino,Georgia,serif;pointer-events:none}
+#map{position:fixed;right:16px;top:16px;z-index:1;background:rgba(24,24,26,.55);pointer-events:none}
+@media (pointer:coarse){#map{width:150px;height:auto}}
 </style>
 </head>
 <body>
 <div id="dot" hidden></div>
+<div id="room"></div>
+<canvas id="map" aria-label="Floor plan"></canvas>
 <div id="pad"><button data-k="KeyW" aria-label="Walk forward">▲</button><button data-k="KeyS" aria-label="Walk back">▼</button></div>
 
 <div id="start"><div>
@@ -42,7 +47,7 @@ canvas{display:block;touch-action:none}
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse</li>
+    <li>Esc releases the mouse, M shows or hides the map</li>
   </ul>
   <button id="go">Enter the gallery</button>
 </div></div>
@@ -61,7 +66,7 @@ canvas{display:block;touch-action:none}
 <script>
 'use strict';
 // ---- Setup ------------------------------------------------------------------
-const W = 20, D = 14, H = 4.2;
+const H = 4.2;
 const $ = id => document.getElementById(id);
 let renderer;
 try { renderer = new THREE.WebGLRenderer({antialias:true}); }
@@ -82,26 +87,44 @@ function box(w, h, d, c, x, y, z) {
   m.position.set(x, y, z); scene.add(m); return m;
 }
 
-// Floor (wood planks drawn on a canvas, so no image files are needed)
+// ---- Rooms: floor, ceiling and walls with doorways (layout comes from ROOMS in exhibition.js) ----
+const WT = 0.2, DW = 2.4, DH = 3;          // wall thickness, doorway width and height
+const obstacles = [];                       // solid boxes the visitor cannot walk through
+function solid(x0, x1, z0, z1) { obstacles.push({x0, x1, z0, z1}); }
+function buildWall(room, side) {
+  const horiz = side === 'back' || side === 'front';
+  const len = horiz ? room.w : room.d, mid = horiz ? room.x : room.z;
+  const fixed = {back: room.z - room.d / 2, front: room.z + room.d / 2, left: room.x - room.w / 2, right: room.x + room.w / 2}[side];
+  const doors = (room.doors || []).filter(d => d.wall === side).map(d => d.at).sort((p, q) => p - q);
+  const piece = (a, b, y0, y1, isSolid) => {
+    if (b - a < 0.01) return;
+    const c = (a + b) / 2 + mid, ln = b - a, hh = y1 - y0, y = (y0 + y1) / 2;
+    if (horiz) { box(ln, hh, WT, room.color, c, y, fixed); if (isSolid) solid(a + mid, b + mid, fixed - WT / 2, fixed + WT / 2); }
+    else { box(WT, hh, ln, room.color, fixed, y, c); if (isSolid) solid(fixed - WT / 2, fixed + WT / 2, a + mid, b + mid); }
+  };
+  let cur = -len / 2 - WT / 2;
+  doors.forEach(at => { piece(cur, at - DW / 2, 0, H, true); piece(at - DW / 2, at + DW / 2, DH, H, false); cur = at + DW / 2; });
+  piece(cur, len / 2 + WT / 2, 0, H, true);
+}
+
+// Floor texture: wood planks drawn on a canvas, so no image files are needed
 const fc = document.createElement('canvas'); fc.width = fc.height = 256;
 const fg = fc.getContext('2d');
 for (let i = 0; i < 8; i++) { fg.fillStyle = `hsl(28,${18 + i * 2}%,${44 + (i % 3) * 4}%)`; fg.fillRect(i * 32 + 1, 0, 30, 256); }
-const ft = new THREE.CanvasTexture(fc); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(W / 2, D / 2);
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({map: ft}));
-floor.rotation.x = -Math.PI / 2; scene.add(floor);
+const floorTex = new THREE.CanvasTexture(fc);
 
-// Walls, ceiling, bench
-box(W, H, 0.2, 0xeceef0, 0, H / 2, -D / 2 - 0.1);
-box(W, H, 0.2, 0xeceef0, 0, H / 2, D / 2 + 0.1);
-box(0.2, H, D, 0xeceef0, -W / 2 - 0.1, H / 2, 0);
-box(0.2, H, D, 0xeceef0, W / 2 + 0.1, H / 2, 0);
-box(W, 0.2, D, 0xf7f7f7, 0, H + 0.1, 0);
-box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0);
-
-scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-[[-5, -3], [5, -3], [-5, 3], [5, 3]].forEach(([x, z]) => {
-  const l = new THREE.PointLight(0xfff4e6, 0.35, 18); l.position.set(x, H - 0.4, z); scene.add(l);
+scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+ROOMS.forEach(room => {
+  const t = floorTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(room.w / 2, room.d / 2);
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.d), new THREE.MeshLambertMaterial({map: t}));
+  f.rotation.x = -Math.PI / 2; f.position.set(room.x, 0, room.z); scene.add(f);
+  box(room.w, 0.2, room.d, 0xf7f7f7, room.x, H + 0.1, room.z);
+  ['back', 'front', 'left', 'right'].forEach(side => buildWall(room, side));
+  const l = new THREE.PointLight(0xfff4e6, 0.5, 22); l.position.set(room.x, H - 0.4, room.z); scene.add(l);
 });
+
+// Bench in the middle of the main hall
+box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0); solid(-1.5, 1.5, -0.45, 0.45);
 
 // ---- Placeholder artwork drawn in code (replace with real images later) --------
 const PAL = [['#1d3557','#457b9d','#f1faee','#e63946'], ['#264653','#2a9d8f','#e9c46a','#f4a261'],
@@ -135,7 +158,8 @@ ART.forEach((a, i) => {
   const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.06), mat(0x1b1b1c)); frame.position.z = 0.03; g.add(frame);
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map: makeArt(i, w, h)}));
   pic.position.z = 0.065; pic.userData = a; g.add(pic); picks.push(pic);
-  const [x, z, ry] = {back: [a.at, -D / 2, 0], front: [a.at, D / 2, Math.PI], left: [-W / 2, a.at, Math.PI / 2], right: [W / 2, a.at, -Math.PI / 2]}[a.wall];
+  const R = ROOMS.find(r => r.id === (a.room || 'hall')) || ROOMS[0], o = WT / 2, hw = R.w / 2, hd = R.d / 2;
+  const [x, z, ry] = {back: [R.x + a.at, R.z - hd + o, 0], front: [R.x + a.at, R.z + hd - o, Math.PI], left: [R.x - hw + o, R.z + a.at, Math.PI / 2], right: [R.x + hw - o, R.z + a.at, -Math.PI / 2]}[a.wall];
   g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g);
   if (a.img) new THREE.TextureLoader().load(a.img, tex => {
     const [w2, h2] = dims(a, tex.image.width / tex.image.height);
@@ -150,7 +174,7 @@ ART.forEach((a, i) => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); });
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -188,11 +212,47 @@ document.querySelectorAll('#pad button').forEach(b => {
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, () => { keys[k] = false; }));
 });
 
+// ---- Floor plan map and room name ------------------------------------------------
+const mapC = $('map'), mg = mapC.getContext('2d');
+const bx0 = Math.min(...ROOMS.map(r => r.x - r.w / 2)), bx1 = Math.max(...ROOMS.map(r => r.x + r.w / 2));
+const bz0 = Math.min(...ROOMS.map(r => r.z - r.d / 2)), bz1 = Math.max(...ROOMS.map(r => r.z + r.d / 2));
+const PAD = 8, MW = 240, sc = (MW - 2 * PAD) / (bx1 - bx0), MH = Math.round((bz1 - bz0) * sc + 2 * PAD);
+mapC.width = MW; mapC.height = MH;
+const mx = x => PAD + (x - bx0) * sc, mz = z => PAD + (z - bz0) * sc;
+let curRoom = null;
+function hud() {
+  const p = cam.position;
+  const r0 = ROOMS.find(r => Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.z - r.z) < r.d / 2);
+  if (r0 && r0 !== curRoom) { curRoom = r0; $('room').textContent = r0.name; }
+  if (mapC.hidden) return;
+  mg.clearRect(0, 0, MW, MH);
+  ROOMS.forEach(r => {
+    const x = mx(r.x - r.w / 2), y = mz(r.z - r.d / 2), w = r.w * sc, h = r.d * sc;
+    mg.fillStyle = r === curRoom ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.7)'; mg.fillRect(x, y, w, h);
+    mg.strokeStyle = '#1d1d1f'; mg.lineWidth = 2; mg.strokeRect(x, y, w, h);
+    mg.fillStyle = '#4a4a4f'; mg.font = '11px system-ui,sans-serif'; mg.fillText(r.name, x + 6, y + 15);
+  });
+  mg.strokeStyle = '#fff'; mg.lineWidth = 4;
+  ROOMS.forEach(r => (r.doors || []).forEach(d => {
+    const hw = r.w / 2, hd = r.d / 2;
+    const [x1, z1, x2, z2] = {back: [r.x + d.at - DW / 2, r.z - hd, r.x + d.at + DW / 2, r.z - hd], front: [r.x + d.at - DW / 2, r.z + hd, r.x + d.at + DW / 2, r.z + hd],
+      left: [r.x - hw, r.z + d.at - DW / 2, r.x - hw, r.z + d.at + DW / 2], right: [r.x + hw, r.z + d.at - DW / 2, r.x + hw, r.z + d.at + DW / 2]}[d.wall];
+    mg.beginPath(); mg.moveTo(mx(x1), mz(z1)); mg.lineTo(mx(x2), mz(z2)); mg.stroke();
+  }));
+  mg.fillStyle = '#1d1d1f';
+  picks.forEach(pc => { const q = pc.parent.position; mg.beginPath(); mg.arc(mx(q.x), mz(q.z), 2.5, 0, 7); mg.fill(); });
+  const px = mx(p.x), pz = mz(p.z), dx = -Math.sin(yaw), dz = -Math.cos(yaw);
+  mg.fillStyle = '#d6322a'; mg.beginPath();
+  mg.moveTo(px + dx * 9, pz + dz * 9); mg.lineTo(px - dx * 4 - dz * 5, pz - dz * 4 + dx * 5); mg.lineTo(px - dx * 4 + dz * 5, pz - dz * 4 - dx * 5);
+  mg.closePath(); mg.fill();
+}
+
 // ---- Movement and render loop -------------------------------------------------
+const PR = 0.35;   // visitor radius
+function blocked(x, z) { return obstacles.some(o => x > o.x0 - PR && x < o.x1 + PR && z > o.z0 - PR && z < o.z1 + PR); }
 function tryMove(dx, dz) {
   const x = cam.position.x + dx, z = cam.position.z + dz;
-  const inBench = Math.abs(x) < 1.9 && Math.abs(z) < 0.85;
-  if (Math.abs(x) < W / 2 - 0.6 && Math.abs(z) < D / 2 - 0.6 && !inBench) { cam.position.x = x; cam.position.z = z; }
+  if (!blocked(x, z)) { cam.position.x = x; cam.position.z = z; }
 }
 const clock = new THREE.Clock();
 function loop() {
@@ -207,6 +267,7 @@ function loop() {
     tryMove(0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp);
   }
   cam.rotation.set(pitch, yaw, 0);
+  hud();
   renderer.render(scene, cam);
 }
 function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
