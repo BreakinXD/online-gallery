@@ -29,13 +29,13 @@ const ROOMS = [
 
 const ART = [
   // Back wall (in front of you when you enter)
-  {title:'Two Seated Nudes', artist:'Giorgio de Chirico', year:'-', img:'art/dechirico.jpg', medium:'Oil on canvas', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:-6},
-  {title:'The Nude Maja', artist:'Francisco de Goya', year:'1797-1800', img:'art/goya-maja.jpg', medium:'Oil on canvas', desc:'One of Goya\'s best known paintings. It is now in the Prado Museum in Madrid.', price:'Not for sale', contact:'-', h:1.2, wall:'back', at:0},
-  {title:'The Origin of the World', artist:'Gustave Courbet', year:1866, img:'art/origin-of-the-world.jpg', medium:'Oil on canvas', desc:'Painted in 1866. It is now in the Musee d\'Orsay in Paris.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6},
+  {title:'Two Seated Nudes', artist:'Giorgio de Chirico', year:'-', img:'art/1343111766_large-image_giorgiodechiricoreproductiontwoseatednude1926035large.jpg', medium:'Oil on canvas', desc:'Placeholder text. Replace it with your own description.', price:'Not for sale', contact:'-', h:1.8, wall:'back', at:-6},
+  {title:'The Nude Maja', artist:'Francisco de Goya', year:'1797-1800', img:'art/Goya_Maja_naga2.jpg', medium:'Oil on canvas', desc:'One of Goya\'s best known paintings. It is now in the Prado Museum in Madrid.', price:'Not for sale', contact:'-', h:1.2, wall:'back', at:0},
+  {title:'The Origin of the World', artist:'Gustave Courbet', year:1866, img:'art/Origin-of-the-World.jpg.jpg', medium:'Oil on canvas', desc:'Painted in 1866. It is now in the Musee d\'Orsay in Paris.', price:'Not for sale', contact:'-', h:1.4, wall:'back', at:6},
 
   // West room
-  {title:'Cemetery Entrance', artist:'Caspar David Friedrich', year:1825, img:'art/friedhof.jpg', medium:'Oil on canvas', desc:'Two tall gateposts frame the entrance to a cemetery.', price:'Not for sale', contact:'-', h:1.8, room:'west', wall:'back', at:-3},
-  {title:'The Monk by the Sea', artist:'Caspar David Friedrich', year:'1808-1810', img:'art/monk-by-the-sea.jpg', medium:'Oil on canvas', desc:'A lone figure stands in front of an empty sea and a huge sky.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:3},
+  {title:'Cemetery Entrance', artist:'Caspar David Friedrich', year:1825, img:'art/friedrich_friedhof.jpg', medium:'Oil on canvas', desc:'Two tall gateposts frame the entrance to a cemetery.', price:'Not for sale', contact:'-', h:1.8, room:'west', wall:'back', at:-3},
+  {title:'The Monk by the Sea', artist:'Caspar David Friedrich', year:'1808-1810', img:'art/themonkbythesea.jpg', medium:'Oil on canvas', desc:'A lone figure stands in front of an empty sea and a huge sky.', price:'Not for sale', contact:'-', h:1.4, room:'west', wall:'back', at:3},
 
   // East room
   {title:'Sulfur Surfer', artist:'Bladee', year:'-', img:'art/sulfursurfer.png', medium:'Digital artwork', desc:'Cover art, used here as a test image.', price:'Not for sale', contact:'you@example.com', h:1.6, room:'east', wall:'back', at:-3},
