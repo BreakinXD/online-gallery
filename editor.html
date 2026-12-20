@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery editor</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d1d1f;background:#ecece8}
+[hidden]{display:none!important}
+#app{display:flex;height:100%}
+#plan{flex:1;min-width:0;position:relative}
+#cv{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#cv.dragging{cursor:grabbing}
+#fit{position:absolute;left:12px;top:12px}
+#help{position:absolute;left:12px;bottom:12px;font-size:12px;color:#5b5b60;background:rgba(255,255,255,.8);padding:4px 8px;pointer-events:none}
+#side{width:360px;flex:none;overflow:auto;background:#fff;border-left:1px solid #d6d6d2;padding:16px 18px 48px}
+h1{font:400 24px/1.2 "Iowan Old Style",Palatino,Georgia,serif;margin:0 0 12px}
+h4{margin:16px 0 6px;font-size:13px}
+details{border-top:1px solid #e3e3df;padding:10px 0}
+summary{cursor:pointer;font-weight:600;font-size:15px;padding:2px 0}
+label{display:block;margin:10px 0 0;font-size:13px;color:#5b5b60}
+input,select,textarea{display:block;width:100%;margin-top:3px;padding:6px 8px;font:inherit;font-size:14px;color:#1d1d1f;border:1px solid #c9c9c4;border-radius:4px;background:#fff}
+input[type=color]{padding:2px;height:34px}
+input[type=checkbox]{display:inline-block;width:auto;margin:0 6px 0 0}
+label.chk{display:flex;align-items:center;color:#1d1d1f}
+textarea{min-height:70px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;font-size:14px;padding:7px 12px;border:1px solid #1d1d1f;background:#fff;color:#1d1d1f;border-radius:4px;cursor:pointer}
+button:hover{background:#f0f0ee}
+button.primary{background:#1d1d1f;color:#fff}
+button.primary:hover{background:#38383b}
+button.danger{border-color:#b3261e;color:#b3261e}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #6aa7ff;outline-offset:1px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.hint{font-size:13px;color:#5b5b60;margin:8px 0}
+.warn{font-size:12px;color:#b3261e;margin:2px 0 0}
+.door{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;margin-top:8px}
+.door input,.door select{margin-top:0}
+#status{font-size:13px;color:#2a6fdb;min-height:18px;margin:6px 0 0}
+#draft{background:#fff6d6;border:1px solid #e6cf7a;padding:10px;font-size:13px;margin-bottom:12px}
+#draft button{margin:8px 8px 0 0}
+@media (max-width:760px){#app{flex-direction:column}#plan{height:46%;flex:none}#side{width:100%;flex:1;border-left:0;border-top:1px solid #d6d6d2}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="plan">
+    <canvas id="cv" aria-label="Floor plan"></canvas>
+    <button id="fit">Fit to window</button>
+    <div id="help">Drag a room to move it. Drag the background to pan. Scroll to zoom.</div>
+  </div>
+  <div id="side">
+    <h1>Gallery editor</h1>
+    <div id="draft" hidden>You have an unsaved draft from <span id="draftTime"></span>.<br><button id="restore">Use the draft</button><button id="discard">Discard it</button></div>
+    <div class="bar">
+      <button id="save" class="primary">Save file</button>
+      <button id="load">Load file</button>
+      <button id="preview">Preview</button>
+      <input id="loadIn" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div id="status" role="status"></div>
+
+    <details open><summary>Exhibition</summary>
+      <label>Title <input id="exTitle"></label>
+      <label>Subtitle <input id="exSub"></label>
+      <label>Entrance text (separate paragraphs with a blank line) <textarea id="exIntro"></textarea></label>
+      <label>Suggested path (room ids in order) <input id="exPath"></label>
+      <div class="hint" id="roomIds"></div>
+    </details>
+
+    <details open><summary>Rooms</summary>
+      <div class="bar" style="margin-top:8px"><button id="addRoom">Add room</button></div>
+      <div id="roomBox"></div>
+    </details>
+
+    <details open><summary>Works</summary>
+      <div class="bar" style="margin-top:8px"><button id="addWork">Add work</button></div>
+      <select id="workSel" aria-label="Choose a work"></select>
+      <div id="workBox"></div>
+    </details>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const WALLS = ['back', 'front', 'left', 'right'], DW = 2.4, WT = 0.2;
+let data = null, selRoom = null, selWork = null, drag = null, view = {x: 0, z: 0, s: 20};
+const cv = $('cv'), g = cv.getContext('2d');
+
+// ---- Data -------------------------------------------------------------------------------
+function normalize(d) {
+  d.exhibition = Object.assign({title: 'My exhibition', subtitle: '', intro: [], path: []}, d.exhibition);
+  if (!d.rooms || !d.rooms.length) d.rooms = [{id: 'hall', name: 'Main hall', x: 0, z: 0, w: 20, d: 14, h: 4.2, color: '#eceef0', doors: []}];
+  d.rooms.forEach(r => {
+    if (typeof r.color === 'number') r.color = '#' + r.color.toString(16).padStart(6, '0');
+    r.color = r.color || '#eceef0'; r.h = r.h || 4.2; r.doors = r.doors || [];
+  });
+  d.art = d.art || [];
+  return d;
+}
+function serialize(d) {
+  const line = o => JSON.stringify(o);
+  return '{\n"exhibition": ' + JSON.stringify(d.exhibition, null, 2) + ',\n"rooms": [\n' + d.rooms.map(r => '  ' + line(r)).join(',\n') +
+    '\n],\n"art": [\n' + d.art.map(a => '  ' + line(a)).join(',\n') + '\n]\n}\n';
+}
+function setStatus(t) { $('status').textContent = t; }
+function touch() {
+  try { localStorage.setItem('gallery-draft', serialize(data)); localStorage.setItem('gallery-draft-time', new Date().toLocaleString()); } catch (e) {}
+  setStatus('Draft saved in this browser. Use "Save file" to download it.');
+  draw();
+}
+
+// ---- Geometry helpers ---------------------------------------------------------------------
+const roomOf = a => data.rooms.find(r => r.id === (a.room || 'hall')) || data.rooms[0];
+function workPos(a) {
+  const R = roomOf(a), o = WT / 2, hw = R.w / 2, hd = R.d / 2, at = a.at || 0;
+  if (a.type === 'sculpture') return [R.x + (a.x || 0), R.z + (a.z || 0)];
+  return {back: [R.x + at, R.z - hd + o], front: [R.x + at, R.z + hd - o], left: [R.x - hw + o, R.z + at], right: [R.x + hw - o, R.z + at]}[a.wall || 'back'];
+}
+function doorWorld(r, d) {
+  const hw = r.w / 2, hd = r.d / 2;
+  return {back: [r.x + d.at, r.z - hd], front: [r.x + d.at, r.z + hd], left: [r.x - hw, r.z + d.at], right: [r.x + hw, r.z + d.at]}[d.wall];
+}
+function doorStatus(r, d) {
+  const [px, pz] = doorWorld(r, d), T = 0.15;
+  const other = data.rooms.find(o => o !== r && px >= o.x - o.w / 2 - T && px <= o.x + o.w / 2 + T && pz >= o.z - o.d / 2 - T && pz <= o.z + o.d / 2 + T);
+  if (!other) return 'No room behind this doorway.';
+  const ok = other.doors.some(dd => { const [qx, qz] = doorWorld(other, dd); return Math.hypot(qx - px, qz - pz) < 0.3; });
+  return ok ? '' : 'The room behind (' + other.name + ') has no matching doorway.';
+}
+const overlaps = r => data.rooms.some(o => o !== r && Math.abs(o.x - r.x) < (o.w + r.w) / 2 - 0.05 && Math.abs(o.z - r.z) < (o.d + r.d) / 2 - 0.05);
+function snap(r, nx, nz) {
+  nx = Math.round(nx * 2) / 2; nz = Math.round(nz * 2) / 2;
+  const T = 0.4; let bx = null, bz = null;
+  data.rooms.forEach(o => {
+    if (o === r) return;
+    [o.x + (o.w + r.w) / 2, o.x - (o.w + r.w) / 2, o.x].forEach(c => { if (Math.abs(nx - c) < T && (bx === null || Math.abs(nx - c) < Math.abs(nx - bx))) bx = c; });
+    [o.z + (o.d + r.d) / 2, o.z - (o.d + r.d) / 2, o.z].forEach(c => { if (Math.abs(nz - c) < T && (bz === null || Math.abs(nz - c) < Math.abs(nz - bz))) bz = c; });
+  });
+  return [bx !== null ? bx : nx, bz !== null ? bz : nz];
+}
+
+// ---- Drawing the floor plan --------------------------------------------------------------
+function fit() {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  const x0 = Math.min(...data.rooms.map(r => r.x - r.w / 2)), x1 = Math.max(...data.rooms.map(r => r.x + r.w / 2));
+  const z0 = Math.min(...data.rooms.map(r => r.z - r.d / 2)), z1 = Math.max(...data.rooms.map(r => r.z + r.d / 2));
+  view.s = Math.max(4, Math.min(W / (x1 - x0 + 6), H / (z1 - z0 + 6)));
+  view.x = (x0 + x1) / 2; view.z = (z0 + z1) / 2;
+}
+function draw() {
+  if (!data) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#ecece8'; g.fillRect(0, 0, W, H);
+  const sx = x => (x - view.x) * view.s + W / 2, sz = z => (z - view.z) * view.s + H / 2;
+  const step = view.s >= 30 ? 1 : view.s >= 12 ? 5 : 10;
+  g.lineWidth = 1; g.strokeStyle = '#dcdcd6'; g.beginPath();
+  for (let x = Math.floor((view.x - W / 2 / view.s) / step) * step; x <= view.x + W / 2 / view.s; x += step) { const p = Math.round(sx(x)) + 0.5; g.moveTo(p, 0); g.lineTo(p, H); }
+  for (let z = Math.floor((view.z - H / 2 / view.s) / step) * step; z <= view.z + H / 2 / view.s; z += step) { const p = Math.round(sz(z)) + 0.5; g.moveTo(0, p); g.lineTo(W, p); }
+  g.stroke();
+
+  data.rooms.forEach(r => {
+    const x = sx(r.x - r.w / 2), y = sz(r.z - r.d / 2), w = r.w * view.s, h = r.d * view.s;
+    g.fillStyle = '#fff'; g.fillRect(x, y, w, h);
+    g.globalAlpha = 0.3; g.fillStyle = r.color; g.fillRect(x, y, w, h); g.globalAlpha = 1;
+    g.lineWidth = r === selRoom ? 4 : 2; g.strokeStyle = overlaps(r) ? '#d6322a' : r === selRoom ? '#2a6fdb' : '#1d1d1f'; g.strokeRect(x, y, w, h);
+    g.fillStyle = '#1d1d1f'; g.font = 'bold 13px system-ui,sans-serif'; g.fillText(r.name, x + 8, y + 20);
+    g.fillStyle = '#5b5b60'; g.font = '12px system-ui,sans-serif'; g.fillText(r.w + ' x ' + r.d + ' x ' + r.h + ' m', x + 8, y + 36);
+    if (r.music !== false) { const sp = r.speaker || {}; const px = sx(r.x + (sp.x !== undefined ? sp.x : r.w / 2 - 1.8)), pz = sz(r.z + (sp.z !== undefined ? sp.z : -r.d / 2 + 1.5)); g.fillStyle = '#6b6b70'; g.fillRect(px - 4, pz - 5, 8, 10); }
+  });
+  data.rooms.forEach(r => r.doors.forEach(d => {
+    const [px, pz] = doorWorld(r, d), horiz = d.wall === 'back' || d.wall === 'front', a = DW / 2 * view.s;
+    g.strokeStyle = doorStatus(r, d) ? '#d6322a' : '#f6f6f4'; g.lineWidth = 6; g.beginPath();
+    if (horiz) { g.moveTo(sx(px) - a, sz(pz)); g.lineTo(sx(px) + a, sz(pz)); } else { g.moveTo(sx(px), sz(pz) - a); g.lineTo(sx(px), sz(pz) + a); }
+    g.stroke();
+  }));
+  data.art.forEach(a => {
+    const p = workPos(a); if (!p) return; const x = sx(p[0]), y = sz(p[1]);
+    g.fillStyle = '#1d1d1f'; g.beginPath();
+    if (a.type === 'sculpture') { g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath(); }
+    else if (a.type === 'video') g.rect(x - 4, y - 4, 8, 8); else g.arc(x, y, 4, 0, 7);
+    g.fill();
+    if (a === selWork) { g.strokeStyle = '#2a6fdb'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 10, 0, 7); g.stroke(); }
+  });
+  g.strokeStyle = '#1d1d1f'; g.lineWidth = 2; g.beginPath(); g.moveTo(16, H - 40); g.lineTo(16 + 5 * view.s, H - 40); g.stroke();
+  g.fillStyle = '#1d1d1f'; g.font = '12px system-ui,sans-serif'; g.fillText('5 m', 16, H - 46);
+}
+
+// ---- Mouse and touch ------------------------------------------------------------------------
+const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+const wx = px => (px - cv.clientWidth / 2) / view.s + view.x, wz = py => (py - cv.clientHeight / 2) / view.s + view.z;
+cv.addEventListener('pointerdown', e => {
+  const [px, py] = pos(e), x = wx(px), z = wz(py);
+  cv.setPointerCapture(e.pointerId);
+  const w = data.art.find(a => { const p = workPos(a); return p && Math.hypot((p[0] - x) * view.s, (p[1] - z) * view.s) < 10; });
+  if (w) { selWork = w; panelWork(); draw(); drag = {type: 'none'}; return; }
+  const r = [...data.rooms].reverse().find(r => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2);
+  if (r) { if (selRoom !== r) { selRoom = r; panelRoom(); } drag = {type: 'room', r, dx: x - r.x, dz: z - r.z}; draw(); }
+  else { drag = {type: 'pan', px, py}; cv.classList.add('dragging'); }
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) return; const [px, py] = pos(e);
+  if (drag.type === 'room') {
+    const [nx, nz] = snap(drag.r, wx(px) - drag.dx, wz(py) - drag.dz); drag.r.x = nx; drag.r.z = nz; touch(); syncRoomPos(); refreshWarn();
+  } else if (drag.type === 'pan') { view.x -= (px - drag.px) / view.s; view.z -= (py - drag.py) / view.s; drag.px = px; drag.py = py; draw(); }
+});
+const endDrag = () => { drag = null; cv.classList.remove('dragging'); };
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('wheel', e => {
+  e.preventDefault(); const [px, py] = pos(e), x = wx(px), z = wz(py);
+  view.s = Math.max(3, Math.min(120, view.s * Math.exp(-e.deltaY * 0.0015)));
+  view.x = x - (px - cv.clientWidth / 2) / view.s; view.z = z - (py - cv.clientHeight / 2) / view.s; draw();
+}, {passive: false});
+$('fit').onclick = () => { fit(); draw(); };
+addEventListener('resize', draw);
+
+// ---- Side panel: exhibition ---------------------------------------------------------------------
+function panelExhibition() {
+  const ex = data.exhibition;
+  $('exTitle').value = ex.title || ''; $('exSub').value = ex.subtitle || ''; $('exIntro').value = (ex.intro || []).join('\n\n'); $('exPath').value = (ex.path || []).join(', ');
+  $('roomIds').textContent = 'Room ids: ' + data.rooms.map(r => r.id).join(', ');
+}
+$('exTitle').oninput = e => { data.exhibition.title = e.target.value; touch(); };
+$('exSub').oninput = e => { data.exhibition.subtitle = e.target.value; touch(); };
+$('exIntro').oninput = e => { data.exhibition.intro = e.target.value.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean); touch(); };
+$('exPath').oninput = e => { data.exhibition.path = e.target.value.split(',').map(s => s.trim()).filter(Boolean); touch(); };
+
+// ---- Side panel: rooms ----------------------------------------------------------------------------------
+const num = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function refreshWarn() { const r = selRoom; if (!r) return; document.querySelectorAll('#doors .warn').forEach((w, k) => { if (r.doors[k]) w.textContent = doorStatus(r, r.doors[k]); }); }
+function syncRoomPos() { if (!selRoom || !$('rx')) return; $('rx').value = selRoom.x; $('rz').value = selRoom.z; }
+function panelRoom() {
+  const r = selRoom, box = $('roomBox');
+  if (!r) { box.innerHTML = '<p class="hint">Click a room on the plan to edit it.</p>'; return; }
+  box.innerHTML = `
+    <label>Name <input id="rname" value="${esc(r.name)}"></label>
+    <div class="two"><label>Width (m) <input id="rw" type="number" min="4" max="80" step="0.5" value="${r.w}"></label>
+    <label>Length (m) <input id="rd" type="number" min="4" max="80" step="0.5" value="${r.d}"></label></div>
+    <div class="two"><label>Height (m) <input id="rh" type="number" min="3.2" max="10" step="0.1" value="${r.h}"></label>
+    <label>Wall colour <input id="rcol" type="color" value="${esc(r.color)}"></label></div>
+    <div class="two"><label>Centre x (m) <input id="rx" type="number" step="0.5" value="${r.x}"></label>
+    <label>Centre z (m) <input id="rz" type="number" step="0.5" value="${r.z}"></label></div>
+    <div class="hint">After changing a size, drag the room so its wall touches the next room again.</div>
+    <h4>Doorways</h4>
+    <div class="hint">Walls: back is the top of the plan, front the bottom. Position is metres from the middle of the wall. Both rooms need a doorway at the same spot.</div>
+    <div id="doors"></div>
+    <div class="bar" style="margin-top:10px"><button id="addDoor">Add doorway</button><button id="delRoom" class="danger">Delete room</button></div>
+    ${r.model ? '<p class="hint">This room uses a Blender model (' + esc(r.model) + '). Changing its size will not change the model. <button id="rmModel">Use the plain room</button></p>' : ''}`;
+  const set = (id, key, lo, hi) => $(id).oninput = e => { const v = parseFloat(e.target.value); if (isNaN(v)) return; r[key] = lo === undefined ? v : num(v, lo, hi); panelExhibition(); touch(); refreshWarn(); };
+  $('rname').oninput = e => { r.name = e.target.value; touch(); };
+  set('rw', 'w', 4, 80); set('rd', 'd', 4, 80); set('rh', 'h', 3.2, 10); set('rx', 'x'); set('rz', 'z');
+  $('rcol').oninput = e => { r.color = e.target.value; touch(); };
+  $('addDoor').onclick = () => { r.doors.push({wall: 'right', at: 0}); drawDoorRows(); touch(); };
+  $('delRoom').onclick = delRoom;
+  if ($('rmModel')) $('rmModel').onclick = () => { delete r.model; panelRoom(); touch(); };
+  drawDoorRows();
+}
+function drawDoorRows() {
+  const r = selRoom, box = $('doors');
+  box.innerHTML = r.doors.map((d, i) => `<div class="door"><select data-i="${i}" data-f="wall">${WALLS.map(w => `<option value="${w}" ${w === d.wall ? 'selected' : ''}>${w}</option>`).join('')}</select>
+    <input data-i="${i}" data-f="at" type="number" step="0.5" value="${d.at}"><button data-del="${i}" title="Remove doorway" aria-label="Remove doorway">x</button></div>
+    <div class="warn">${esc(doorStatus(r, d))}</div>`).join('') || '<p class="hint">No doorways yet.</p>';
+  box.querySelectorAll('[data-f]').forEach(inp => inp.oninput = () => {
+    const d = r.doors[+inp.dataset.i], v = inp.dataset.f === 'at' ? parseFloat(inp.value) : inp.value;
+    if (inp.dataset.f === 'at' && isNaN(v)) return; d[inp.dataset.f] = v; touch();
+    refreshWarn();
+  });
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { r.doors.splice(+b.dataset.del, 1); drawDoorRows(); touch(); });
+}
+function newId(base) { let i = 1, id; do { id = base + (i > 1 ? '-' + i : ''); i++; } while (data.rooms.some(r => r.id === id)); return id; }
+$('addRoom').onclick = () => {
+  const right = Math.max(...data.rooms.map(r => r.x + r.w / 2)), n = data.rooms.length + 1;
+  const r = {id: newId('room'), name: 'Room ' + n, x: right + 7, z: 0, w: 14, d: 14, h: 4.2, color: '#e9eaec', doors: []};
+  data.rooms.push(r); selRoom = r; panelRoom(); panelExhibition(); panelWork(); touch();
+};
+function delRoom() {
+  if (data.rooms.length < 2) { setStatus('You need at least one room.'); return; }
+  const r = selRoom, moved = data.art.filter(a => roomOf(a) === r).length;
+  if (!confirm('Delete "' + r.name + '"?' + (moved ? ' The ' + moved + ' work(s) hanging in it will move to the first room.' : ''))) return;
+  data.rooms = data.rooms.filter(o => o !== r);
+  const first = data.rooms[0].id; data.art.forEach(a => { if ((a.room || 'hall') === r.id || !data.rooms.some(o => o.id === a.room)) a.room = first; });
+  data.exhibition.path = (data.exhibition.path || []).filter(id => id !== r.id);
+  selRoom = null; panelRoom(); panelExhibition(); panelWork(); touch();
+}
+
+// ---- Side panel: works ------------------------------------------------------------------------------------------
+const fileKey = a => ({sculpture: 'model', video: 'video'}[a.type] || 'img');
+function setType(a, t) {
+  const old = fileKey(a), v = a[old]; delete a[old];
+  if (t) a.type = t; else delete a.type;
+  a[fileKey(a)] = v || '';
+  if (t === 'sculpture') { a.x = a.x || 0; a.z = a.z || 0; a.size = a.size || 1.2; delete a.wall; delete a.at; delete a.h; }
+  else { a.wall = a.wall || 'back'; a.at = a.at || 0; a.h = a.h || 1.4; delete a.x; delete a.z; delete a.size; delete a.spin; }
+  if (t !== 'video') delete a.sound;
+}
+function panelWork() {
+  const sel = $('workSel');
+  sel.innerHTML = data.art.map((a, i) => `<option value="${i}" ${a === selWork ? 'selected' : ''}>${esc(a.title || '(untitled)')}</option>`).join('');
+  sel.hidden = !data.art.length;
+  const a = selWork, box = $('workBox');
+  if (!a || !data.art.includes(a)) { selWork = null; box.innerHTML = '<p class="hint">' + (data.art.length ? 'Choose a work above, or click a dot on the plan.' : 'No works yet.') + '</p>'; return; }
+  const sc = a.type === 'sculpture', t = {'': 'Painting', photo: 'Photograph', video: 'Video', sculpture: 'Sculpture'};
+  const txt = (k, label) => `<label>${label} <input data-k="${k}" value="${esc(a[k])}"></label>`;
+  box.innerHTML = `
+    <label>Type <select id="wType">${Object.keys(t).map(k => `<option value="${k}" ${(a.type || '') === k ? 'selected' : ''}>${t[k]}</option>`).join('')}</select></label>
+    ${txt('title', 'Title')}
+    <div class="two">${txt('artist', 'Artist')}${txt('year', 'Year')}</div>
+    <div class="two">${txt('medium', 'Medium')}${txt('price', 'Price')}</div>
+    ${txt('contact', 'Contact')}
+    <label>Description <textarea data-k="desc">${esc(a.desc)}</textarea></label>
+    <label>File (for example art/my-picture.jpg) <input id="wFile" value="${esc(a[fileKey(a)])}"></label>
+    <label>Room <select id="wRoom">${data.rooms.map(r => `<option value="${esc(r.id)}" ${roomOf(a) === r ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+    ${sc ? `<div class="two"><label>x in room (m) <input id="wx" type="number" step="0.5" value="${a.x || 0}"></label><label>z in room (m) <input id="wz" type="number" step="0.5" value="${a.z || 0}"></label></div>
+            <label>Height (m) <input id="wsize" type="number" step="0.1" min="0.2" value="${a.size || 1.2}"></label>
+            <label class="chk"><input id="wspin" type="checkbox" ${a.spin ? 'checked' : ''}>Turns slowly</label>`
+         : `<div class="two"><label>Wall <select id="wWall">${WALLS.map(w => `<option value="${w}" ${a.wall === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
+            <label>Position along wall (m) <input id="wat" type="number" step="0.5" value="${a.at || 0}"></label></div>
+            <label>Height on wall (m) <input id="wh" type="number" step="0.1" min="0.2" value="${a.h || 1.4}"></label>`}
+    ${a.type === 'video' ? `<label class="chk"><input id="wsound" type="checkbox" ${a.sound ? 'checked' : ''}>Play its sound near the screen</label>` : ''}
+    <div class="bar" style="margin-top:12px"><button id="delWork" class="danger">Delete work</button></div>`;
+  box.querySelectorAll('[data-k]').forEach(inp => inp.oninput = () => {
+    const k = inp.dataset.k, v = inp.value; a[k] = k === 'year' && /^\d+$/.test(v) ? +v : v;
+    if (k === 'title') sel.options[sel.selectedIndex].textContent = v || '(untitled)'; touch();
+  });
+  $('wType').onchange = e => { setType(a, e.target.value); panelWork(); touch(); };
+  $('wFile').oninput = e => { a[fileKey(a)] = e.target.value; touch(); };
+  $('wRoom').onchange = e => { a.room = e.target.value; touch(); };
+  const numIn = (id, key) => { if ($(id)) $(id).oninput = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { a[key] = v; touch(); } }; };
+  numIn('wx', 'x'); numIn('wz', 'z'); numIn('wsize', 'size'); numIn('wat', 'at'); numIn('wh', 'h');
+  if ($('wWall')) $('wWall').onchange = e => { a.wall = e.target.value; touch(); };
+  if ($('wspin')) $('wspin').onchange = e => { a.spin = e.target.checked; touch(); };
+  if ($('wsound')) $('wsound').onchange = e => { a.sound = e.target.checked; touch(); };
+  $('delWork').onclick = () => { if (!confirm('Delete "' + (a.title || 'this work') + '"?')) return; data.art = data.art.filter(w => w !== a); selWork = null; panelWork(); touch(); };
+}
+$('workSel').onchange = e => { selWork = data.art[+e.target.value]; panelWork(); draw(); };
+$('addWork').onclick = () => {
+  const a = {title: 'New work', artist: '', year: '', medium: '', desc: '', price: 'Not for sale', contact: '', img: '', h: 1.4, room: (selRoom || data.rooms[0]).id, wall: 'back', at: 0};
+  data.art.push(a); selWork = a; panelWork(); touch();
+};
+
+// ---- Files and preview -----------------------------------------------------------------------------------------------------
+$('save').onclick = () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize(data)], {type: 'application/json'})); a.download = 'exhibition.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setStatus('Saved exhibition.json to your Downloads folder. Upload it to your GitHub repo to publish it.');
+};
+$('load').onclick = () => $('loadIn').click();
+$('loadIn').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => { data = normalize(JSON.parse(t)); selRoom = null; selWork = null; refresh(); fit(); touch(); setStatus('Loaded ' + f.name + '.'); }).catch(() => setStatus('That file could not be read.'));
+  e.target.value = '';
+};
+$('preview').onclick = () => { touch(); window.open('index.html?preview=1', '_blank'); };
+
+function refresh() { panelExhibition(); panelRoom(); panelWork(); draw(); }
+function start(d) {
+  data = normalize(d); selRoom = data.rooms[0]; selWork = null; refresh(); fit(); draw();
+  let draft = null; try { draft = localStorage.getItem('gallery-draft'); } catch (e) {}
+  if (draft && draft !== serialize(data)) {
+    $('draftTime').textContent = localStorage.getItem('gallery-draft-time') || 'earlier';
+    $('draft').hidden = false;
+    $('restore').onclick = () => { data = normalize(JSON.parse(draft)); selRoom = data.rooms[0]; selWork = null; $('draft').hidden = true; refresh(); fit(); draw(); };
+    $('discard').onclick = () => { try { localStorage.removeItem('gallery-draft'); } catch (e) {} $('draft').hidden = true; };
+  }
+}
+fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw 0; return r.json(); }).then(start)
+  .catch(() => { start({}); setStatus('exhibition.json was not found, so this is a new exhibition. You can also use Load file.'); });
+</script>
+</body>
+</html>

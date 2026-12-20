@@ -1,26 +1,65 @@
-# Roadmap
+# Roadmap (revised December 21, 2026)
 
-## Phase A: the walkable gallery (free, GitHub Pages)
-- [x] Demo room: first-person walking, 8 paintings, click for label
-- [x] 1. Real artwork from image files
-- [x] 2. Floor plan, several rooms with doorways, small map
-- [x] 3. Sound: music per room, quieter with distance, mute button
-- [x] 4. Photography, sculptures (3D models), video art
-- [x] 5. Exhibition storytelling: entrance text, wall texts, suggested path
-- [ ] 6. Load a room made in Blender (.glb)
+The idea: a private editor where you build an exhibition (room sizes, walls, floors, where everything hangs), and a public gallery that loads the finished exhibition and runs well even on weak computers.
 
-## Phase B: accounts and content (needs a backend)
-- [ ] 7. Accounts and artist uploads
-- [ ] 8. Guestbook and comments
-- [ ] 9. Weekly competition (50% community votes, 50% jury votes)
-- [ ] 10. Rent a gallery (small, medium, large, premium; opening and closing dates)
+## Done: the walkable gallery (Phase A)
+- [x] First-person walking, click a work to read its label
+- [x] Real artwork from image files
+- [x] Several rooms with doorways, wall collision, floor plan map
+- [x] Music per room with speakers (louder when close), mute button
+- [x] Photographs, video screens, sculptures (3D models)
+- [x] Entrance text, wall texts, suggested path
+- [x] Optional rooms made in Blender (kept as an extra, not required)
 
-## Phase C: other people in the gallery
-- [ ] 11. See other visitors walking (usernames, hide visitors, capacity limit)
-- [ ] 12. Text chat, invite friends, private exhibitions
-- [ ] 13. Artist talks and live events
+## Phase B: the private editor (runs in the browser, free, no server needed yet)
+Rooms are rectangles joined by doorways. You edit on a top-down floor plan and test by walking in.
+- [x] B1. Editor skeleton: floor plan view, drag rooms with snapping, set a room's width, length and height, doorway list with warnings, a form for works, save and load `exhibition.json`, the gallery reads that file, preview of your draft
+- [ ] B2. Walls and floors: place doorways by clicking on a wall, join rooms automatically, wall and floor designs (presets, or your own image)
+- [ ] B3. Place works: drag paintings, photos, videos and sculptures onto walls or the floor, upload files from the editor, images are resized automatically
+- [ ] B4. Speakers and playlists, plinths, light fixtures, wall texts and the suggested path
+- [ ] B5. "Walk in" preview button, and a weight meter that warns when the exhibition is too heavy for weak computers
 
-## Phase D: money and polish
-- [ ] 14. Selling art with payments (small platform percentage)
-- [ ] 15. Minimal avatar customization
-- [ ] 16. Reporting, moderation, copyright rules
+## Phase C: fast on weak computers
+- [ ] C1. Automatic resizing of images and video, size limits for 3D models
+- [ ] C2. Quality setting (low, medium, high) chosen automatically, with a loading bar
+- [ ] C3. Lite mode: a simple page that lists the exhibition's works with their labels, for very old devices and phones
+- [ ] C4. Test on an old laptop and an old phone, fix what is slow
+
+## Phase D: accounts and cloud saving (needs a backend service)
+- [ ] D1. Sign up and log in
+- [ ] D2. Private workspace: your exhibitions are saved online, as drafts
+- [ ] D3. Publish: one public link per exhibition, with opening and closing dates
+
+## Phase E: artists, competition, rentals
+- [ ] E1. Artists upload their own work
+- [ ] E2. Guestbook and comments
+- [ ] E3. Weekly competition: submissions, 50% community votes, 50% jury votes, winners hang in the gallery, protection against fake accounts
+- [ ] E4. Rent a gallery: small, medium, large, premium (limits on rooms, size and number of works), and a price to enter an exhibition
+
+## Phase F: visitors together
+- [ ] F1. See other visitors walking, usernames, hide visitors, capacity limit per room (about 20)
+- [ ] F2. Text chat, invite friends, private rooms
+- [ ] F3. Artist talks and live events
+
+## Phase G: money and safety
+- [ ] G1. Selling art with payments, small percentage for the platform
+- [ ] G2. Minimal avatar customization
+- [ ] G3. Reporting, moderation, copyright rules, privacy policy
+
+## What we sacrifice, on purpose
+- No real shadows or reflections. Lights are decorative fixtures with a soft glow on the wall, not real lights.
+- Rooms are rectangles joined by doorways. Curved or unusual architecture needs Blender.
+- The editor is a floor plan with click and drag, not a full 3D editor.
+- Few visitors per room, because multiplayer costs server money.
+
+## Targets for weak computers
+- The first page load under about 15 MB, images about 1600 pixels or smaller and under 300 KB each
+- No more than about 4 real lights in a scene
+- 3D models under 5 MB, with textures 1024 pixels or smaller
+- Videos short and small (under about 20 MB)
+
+## Open questions for later
+- Which backend service to use (Phase D), and the monthly cost
+- A domain name for the gallery
+- Payment provider and the rules for selling art (Phase G)
+- Copyright rules for what artists can upload

@@ -71,9 +71,29 @@ canvas{display:block;touch-action:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script>document.write('<script src="exhibition.js?v=' + Date.now() + '"><\/script>');</script>
 <script>
 'use strict';
+// ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
+function loadData() {
+  const set = d => {
+    window.EXHIBITION = d.exhibition || {title: 'Online Gallery', subtitle: '', intro: [], path: []};
+    window.ROOMS = d.rooms.map(r => Object.assign({}, r, {color: typeof r.color === 'string' ? parseInt(r.color.replace('#', ''), 16) : r.color}));
+    window.ART = d.art || [];
+  };
+  if (location.search.indexOf('preview') >= 0) {
+    try { const d = JSON.parse(localStorage.getItem('gallery-draft')); if (d && d.rooms) { set(d); return Promise.resolve(); } } catch (e) {}
+  }
+  return fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('no json'); return r.json(); }).then(set)
+    .catch(() => new Promise(res => { const s = document.createElement('script'); s.src = 'exhibition.js?v=' + Date.now(); s.onload = res; s.onerror = res; document.head.appendChild(s); }));
+}
+loadData().then(startGallery);
+
+function startGallery() {
+if (location.search.indexOf('preview') >= 0) {
+  const b = document.createElement('div'); b.textContent = 'Preview of your draft';
+  b.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:4;padding:4px 12px;background:#2a6fdb;color:#fff;font:13px system-ui,sans-serif;pointer-events:none';
+  document.body.appendChild(b);
+}
 // ---- Setup ------------------------------------------------------------------
 const H = 4.2;
 const $ = id => document.getElementById(id);
@@ -91,9 +111,10 @@ cam.rotation.order = 'YXZ';
 cam.position.set(0, 1.65, 5);
 
 const mat = c => new THREE.MeshLambertMaterial({color: c});
+let visTarget = null;                         // while a room is built, its plain walls and floor are collected here
 function box(w, h, d, c, x, y, z) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
-  m.position.set(x, y, z); scene.add(m); return m;
+  m.position.set(x, y, z); scene.add(m); if (visTarget) visTarget.push(m); return m;
 }
 
 // ---- Rooms: floor, ceiling and walls with doorways (layout comes from ROOMS in exhibition.js) ----
@@ -101,6 +122,7 @@ const WT = 0.2, DW = 2.4, DH = 3;          // wall thickness, doorway width and 
 const obstacles = [];                       // solid boxes the visitor cannot walk through
 function solid(x0, x1, z0, z1) { obstacles.push({x0, x1, z0, z1}); }
 function buildWall(room, side) {
+  const H = room.h || 4.2;
   const horiz = side === 'back' || side === 'front';
   const len = horiz ? room.w : room.d, mid = horiz ? room.x : room.z;
   const fixed = {back: room.z - room.d / 2, front: room.z + room.d / 2, left: room.x - room.w / 2, right: room.x + room.w / 2}[side];
@@ -124,11 +146,14 @@ const floorTex = new THREE.CanvasTexture(fc);
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 ROOMS.forEach(room => {
+  visTarget = room._vis = [];
+  const H = room.h || 4.2;
   const t = floorTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(room.w / 2, room.d / 2);
   const f = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.d), new THREE.MeshLambertMaterial({map: t}));
-  f.rotation.x = -Math.PI / 2; f.position.set(room.x, 0, room.z); scene.add(f);
+  f.rotation.x = -Math.PI / 2; f.position.set(room.x, 0, room.z); scene.add(f); room._vis.push(f);
   box(room.w, 0.2, room.d, 0xf7f7f7, room.x, H + 0.1, room.z);
   ['back', 'front', 'left', 'right'].forEach(side => buildWall(room, side));
+  visTarget = null;
   const l = new THREE.PointLight(0xfff4e6, 0.5, 22); l.position.set(room.x, H - 0.4, room.z); scene.add(l);
 });
 
@@ -252,6 +277,20 @@ function wallText(room) {                       // title and text written straig
   m.position.set(x, 1.8, z); m.rotation.y = ry; scene.add(m);
 }
 ROOMS.forEach(wallText);
+
+// ---- Rooms made in Blender: a model replaces the plain walls and floor (walls, doors and paintings stay as in ROOMS) ----
+ROOMS.forEach(room => {
+  if (!room.model || !gltfLoader) return;
+  gltfLoader.load(room.model, gltf => {
+    const m = gltf.scene; m.position.set(room.x, 0, room.z);
+    m.traverse(o => {
+      if (!o.isMesh) return;
+      if (o.material.map) { o.material.map.encoding = THREE.LinearEncoding; o.material.map.anisotropy = maxAniso; o.material.needsUpdate = true; }
+      if (room.baked) { const old = o.material; o.material = new THREE.MeshBasicMaterial({map: old.map, color: old.color, side: old.side, vertexColors: old.vertexColors}); }
+    });
+    scene.add(m); (room._vis || []).forEach(v => { v.visible = false; });
+  }, undefined, () => console.warn('Could not load ' + room.model + ', using the plain room instead.'));
+});
 
 // ---- Controls ---------------------------------------------------------------
 const keys = {};
@@ -466,6 +505,7 @@ function loop() {
 }
 function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize(); loop();
+}
 </script>
 </body>
 </html>
