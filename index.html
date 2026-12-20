@@ -148,7 +148,7 @@ for (let i = 0; i < 8; i++) { fg.fillStyle = `hsl(28,${18 + i * 2}%,${44 + (i % 
 const floorTex = new THREE.CanvasTexture(fc);
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-ROOMS.forEach(room => {
+ROOMS.forEach((room, ri) => {
   visTarget = room._vis = [];
   const H = room.h || 4.2;
   const t = floorTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(room.w / 2, room.d / 2);
@@ -157,6 +157,8 @@ ROOMS.forEach(room => {
   box(room.w, 0.2, room.d, 0xf7f7f7, room.x, H + 0.1, room.z);
   ['back', 'front', 'left', 'right'].forEach(side => buildWall(room, side));
   visTarget = null;
+  // If two rooms overlap exactly, the later room always wins instead of the surfaces flickering
+  room._vis.forEach(m => { m.material.polygonOffset = true; m.material.polygonOffsetFactor = -(ri + 1); m.material.polygonOffsetUnits = -(ri + 1); });
   const l = new THREE.PointLight(0xfff4e6, 0.5, 22); l.position.set(room.x, H - 0.4, room.z); scene.add(l);
 });
 
@@ -461,7 +463,7 @@ function audioUpdate() {
   const p = cam.position, rx = Math.cos(yaw), rz = -Math.sin(yaw), t = AC.currentTime;
   speakers.forEach(s => {
     const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
-    const g = Math.pow(Math.max(0, 1 - d / (s.room.range || RANGE)), 1.6);
+    const g = Math.pow(Math.max(0, 1 - d / (s.room.range || RANGE)), 1.6) * (s.room.volume !== undefined ? s.room.volume : 1);
     s.out.gain.setTargetAtTime(g, t, 0.1);
     if (s.pan) s.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (dx * rx + dz * rz) / Math.max(d, 1))), t, 0.1);
     if (s.el && !s.started && g > 0.01) { s.started = true; s.el.play().catch(() => {}); }

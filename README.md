@@ -27,7 +27,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 
 ## Things you can set by hand in exhibition.json
 
-Rooms: `music` (a playlist like `["music/a.mp3"]`, or `false` for no speaker), `speaker` (`{"x":6,"z":-5}`), `range`, `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
+Rooms: `music` (a playlist like `["music/a.mp3"]`, or `false` for no speaker), `speaker` (`{"x":6,"z":-5}`), `volume` (1 is normal, 0.5 is half as loud), `range`, `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
 
 Works: `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `index.html`.
 

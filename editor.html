@@ -132,6 +132,10 @@ function doorStatus(r, d) {
   return ok ? '' : 'The room behind (' + other.name + ') has no matching doorway.';
 }
 const overlaps = r => data.rooms.some(o => o !== r && Math.abs(o.x - r.x) < (o.w + r.w) / 2 - 0.05 && Math.abs(o.z - r.z) < (o.d + r.d) / 2 - 0.05);
+function spkPos(r) {
+  if (r.music === false) return null; const sp = r.speaker || {};
+  return [r.x + (sp.x !== undefined ? sp.x : r.w / 2 - 1.8), r.z + (sp.z !== undefined ? sp.z : -r.d / 2 + 1.5)];
+}
 function snap(r, nx, nz) {
   nx = Math.round(nx * 2) / 2; nz = Math.round(nz * 2) / 2;
   const T = 0.4; let bx = null, bz = null;
@@ -170,8 +174,10 @@ function draw() {
     g.lineWidth = r === selRoom ? 4 : 2; g.strokeStyle = overlaps(r) ? '#d6322a' : r === selRoom ? '#2a6fdb' : '#1d1d1f'; g.strokeRect(x, y, w, h);
     g.fillStyle = '#1d1d1f'; g.font = 'bold 13px system-ui,sans-serif'; g.fillText(r.name, x + 8, y + 20);
     g.fillStyle = '#5b5b60'; g.font = '12px system-ui,sans-serif'; g.fillText(r.w + ' x ' + r.d + ' x ' + r.h + ' m', x + 8, y + 36);
-    if (r.music !== false) { const sp = r.speaker || {}; const px = sx(r.x + (sp.x !== undefined ? sp.x : r.w / 2 - 1.8)), pz = sz(r.z + (sp.z !== undefined ? sp.z : -r.d / 2 + 1.5)); g.fillStyle = '#6b6b70'; g.fillRect(px - 4, pz - 5, 8, 10); }
+    const spk = spkPos(r); if (spk) { g.fillStyle = r === selRoom ? '#2a6fdb' : '#6b6b70'; g.fillRect(sx(spk[0]) - 4, sz(spk[1]) - 5, 8, 10); }
   });
+  const sk = selRoom && spkPos(selRoom);
+  if (sk) { g.save(); g.setLineDash([6, 5]); g.strokeStyle = '#2a6fdb'; g.lineWidth = 1.5; g.beginPath(); g.arc(sx(sk[0]), sz(sk[1]), (selRoom.range || 14) * view.s, 0, 7); g.stroke(); g.restore(); }
   data.rooms.forEach(r => r.doors.forEach(d => {
     const [px, pz] = doorWorld(r, d), horiz = d.wall === 'back' || d.wall === 'front', a = DW / 2 * view.s;
     g.strokeStyle = doorStatus(r, d) ? '#d6322a' : '#f6f6f4'; g.lineWidth = 6; g.beginPath();
@@ -196,6 +202,8 @@ const wx = px => (px - cv.clientWidth / 2) / view.s + view.x, wz = py => (py - c
 cv.addEventListener('pointerdown', e => {
   const [px, py] = pos(e), x = wx(px), z = wz(py);
   cv.setPointerCapture(e.pointerId);
+  const spR = data.rooms.find(r => { const p = spkPos(r); return p && Math.abs((p[0] - x) * view.s) < 9 && Math.abs((p[1] - z) * view.s) < 11; });
+  if (spR) { if (selRoom !== spR) { selRoom = spR; panelRoom(); } drag = {type: 'speaker', r: spR}; draw(); return; }
   const w = data.art.find(a => { const p = workPos(a); return p && Math.hypot((p[0] - x) * view.s, (p[1] - z) * view.s) < 10; });
   if (w) { selWork = w; panelWork(); draw(); drag = {type: 'none'}; return; }
   const r = [...data.rooms].reverse().find(r => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2);
@@ -204,7 +212,10 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => {
   if (!drag) return; const [px, py] = pos(e);
-  if (drag.type === 'room') {
+  if (drag.type === 'speaker') {
+    const r = drag.r; r.speaker = {x: num(Math.round((wx(px) - r.x) * 4) / 4, -(r.w / 2 - 0.5), r.w / 2 - 0.5), z: num(Math.round((wz(py) - r.z) * 4) / 4, -(r.d / 2 - 0.5), r.d / 2 - 0.5)};
+    touch(); syncSpeaker();
+  } else if (drag.type === 'room') {
     const [nx, nz] = snap(drag.r, wx(px) - drag.dx, wz(py) - drag.dz); drag.r.x = nx; drag.r.z = nz; touch(); syncRoomPos(); refreshWarn();
   } else if (drag.type === 'pan') { view.x -= (px - drag.px) / view.s; view.z -= (py - drag.py) / view.s; drag.px = px; drag.py = py; draw(); }
 });
@@ -231,7 +242,8 @@ $('exPath').oninput = e => { data.exhibition.path = e.target.value.split(',').ma
 
 // ---- Side panel: rooms ----------------------------------------------------------------------------------
 const num = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-function refreshWarn() { const r = selRoom; if (!r) return; document.querySelectorAll('#doors .warn').forEach((w, k) => { if (r.doors[k]) w.textContent = doorStatus(r, r.doors[k]); }); }
+function refreshWarn() { const r = selRoom; if (!r) return; if ($('ovl')) $('ovl').textContent = overlaps(r) ? 'This room overlaps another room. Drag it so the walls only touch, otherwise walls can flicker.' : ''; document.querySelectorAll('#doors .warn').forEach((w, k) => { if (r.doors[k]) w.textContent = doorStatus(r, r.doors[k]); }); }
+function syncSpeaker() { const r = selRoom, p = r && spkPos(r); if (!p || !$('spx')) return; $('spx').value = +(p[0] - r.x).toFixed(2); $('spz').value = +(p[1] - r.z).toFixed(2); }
 function syncRoomPos() { if (!selRoom || !$('rx')) return; $('rx').value = selRoom.x; $('rz').value = selRoom.z; }
 function panelRoom() {
   const r = selRoom, box = $('roomBox');
@@ -245,6 +257,16 @@ function panelRoom() {
     <div class="two"><label>Centre x (m) <input id="rx" type="number" step="0.5" value="${r.x}"></label>
     <label>Centre z (m) <input id="rz" type="number" step="0.5" value="${r.z}"></label></div>
     <div class="hint">After changing a size, drag the room so its wall touches the next room again.</div>
+    <div class="warn" id="ovl"></div>
+    <h4>Speaker and music</h4>
+    <label class="chk"><input id="spOn" type="checkbox" ${r.music !== false ? 'checked' : ''}>This room has a speaker</label>
+    <div id="spBox" ${r.music === false ? 'hidden' : ''}>
+      <label>Playlist: one file per line, for example music/song.mp3. Leave empty for a soft test sound. <textarea id="spList">${esc((Array.isArray(r.music) ? r.music : r.music ? [r.music] : []).join('\n'))}</textarea></label>
+      <div class="two"><label>Speaker x (m) <input id="spx" type="number" step="0.25"></label><label>Speaker z (m) <input id="spz" type="number" step="0.25"></label></div>
+      <label>Loudness: <b id="volTxt">${Math.round((r.volume !== undefined ? r.volume : 1) * 100)}%</b> <input id="spVol" type="range" min="0" max="200" step="5" value="${Math.round((r.volume !== undefined ? r.volume : 1) * 100)}"></label>
+      <label>How far the sound carries (m) <input id="spRange" type="number" min="3" max="60" step="1" value="${r.range || 14}"></label>
+      <div class="hint">You can also drag the speaker on the plan. The dashed circle shows how far the sound carries. Position is in metres from the middle of the room.</div>
+    </div>
     <h4>Doorways</h4>
     <div class="hint">Walls: back is the top of the plan, front the bottom. Position is metres from the middle of the wall. Both rooms need a doorway at the same spot.</div>
     <div id="doors"></div>
@@ -256,6 +278,13 @@ function panelRoom() {
   $('rcol').oninput = e => { r.color = e.target.value; touch(); };
   $('addDoor').onclick = () => { r.doors.push({wall: 'right', at: 0}); drawDoorRows(); touch(); };
   $('delRoom').onclick = delRoom;
+  syncSpeaker(); refreshWarn();
+  $('spOn').onchange = e => { if (e.target.checked) { const l = $('spList').value.split('\n').map(t => t.trim()).filter(Boolean); if (l.length) r.music = l; else delete r.music; } else r.music = false; panelRoom(); touch(); };
+  $('spList').oninput = e => { const l = e.target.value.split('\n').map(t => t.trim()).filter(Boolean); if (l.length) r.music = l; else delete r.music; touch(); };
+  const spXZ = () => { const x = parseFloat($('spx').value), z = parseFloat($('spz').value); if (!isNaN(x) && !isNaN(z)) { r.speaker = {x, z}; touch(); } };
+  $('spx').oninput = spXZ; $('spz').oninput = spXZ;
+  $('spVol').oninput = e => { const v = +e.target.value; $('volTxt').textContent = v + '%'; if (v === 100) delete r.volume; else r.volume = v / 100; touch(); };
+  $('spRange').oninput = e => { const v = parseFloat(e.target.value); if (isNaN(v)) return; if (v === 14) delete r.range; else r.range = num(v, 3, 60); touch(); };
   if ($('rmModel')) $('rmModel').onclick = () => { delete r.model; panelRoom(); touch(); };
   drawDoorRows();
 }
