@@ -127,15 +127,18 @@ function buildWall(room, side) {
   const len = horiz ? room.w : room.d, mid = horiz ? room.x : room.z;
   const fixed = {back: room.z - room.d / 2, front: room.z + room.d / 2, left: room.x - room.w / 2, right: room.x + room.w / 2}[side];
   const doors = (room.doors || []).filter(d => d.wall === side).map(d => d.at).sort((p, q) => p - q);
+  const inward = {back: 1, front: -1, left: 1, right: -1}[side];
   const piece = (a, b, y0, y1, isSolid) => {
     if (b - a < 0.01) return;
     const c = (a + b) / 2 + mid, ln = b - a, hh = y1 - y0, y = (y0 + y1) / 2;
-    if (horiz) { box(ln, hh, WT, room.color, c, y, fixed); if (isSolid) solid(a + mid, b + mid, fixed - WT / 2, fixed + WT / 2); }
-    else { box(WT, hh, ln, room.color, fixed, y, c); if (isSolid) solid(fixed - WT / 2, fixed + WT / 2, a + mid, b + mid); }
+    // Each room builds only the inner half of its wall, so two rooms sharing a wall never overlap and never flicker
+    const HT = WT / 2, wc = fixed + inward * HT / 2, w0 = Math.min(fixed, fixed + inward * HT), w1 = Math.max(fixed, fixed + inward * HT);
+    if (horiz) { box(ln, hh, HT, room.color, c, y, wc); if (isSolid) solid(a + mid, b + mid, w0, w1); }
+    else { box(HT, hh, ln, room.color, wc, y, c); if (isSolid) solid(w0, w1, a + mid, b + mid); }
   };
-  let cur = -len / 2 - WT / 2;
+  let cur = -len / 2;
   doors.forEach(at => { piece(cur, at - DW / 2, 0, H, true); piece(at - DW / 2, at + DW / 2, DH, H, false); cur = at + DW / 2; });
-  piece(cur, len / 2 + WT / 2, 0, H, true);
+  piece(cur, len / 2, 0, H, true);
 }
 
 // Floor texture: wood planks drawn on a canvas, so no image files are needed
