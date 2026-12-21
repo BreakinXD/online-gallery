@@ -11,9 +11,6 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `GLTFLoader.js`: loads 3D models
 - `ROADMAP.md`: the plan
 
-- https://breakinxd.github.io/online-gallery/
-- https://breakinxd.github.io/online-gallery/editor.html
-
 ## Controls
 
 - W A S D: walk (Shift to walk faster). Mouse: look around. Touch screens: drag to look, use the buttons to walk.
@@ -26,9 +23,11 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 2. Drag rooms on the floor plan and set their width, length, height and colour. Choose a wall and floor style for each room: paint, plaster, brick, concrete, tiles, wood, or your own image (put the image in `art` and type its file name). With a pattern or image the colour tints it.
    Add doorways with the **Doorway tool**: click on a wall, and the room next door gets a matching doorway. Click a doorway again to remove it. **Connect touching rooms** adds doorways wherever a room touches another one. A red doorway means something does not match.
    Give each room as many speakers as you like (**Add speaker**). Drag a speaker on the plan, set its playlist, loudness and how far it carries.
-3. Add works and fill in their details. Type the file name of the image, video or model, for example `art/my-picture.jpg`.
+3. Add works: **Add works from images...** makes one work per picture, resized to 1600 pixels and renamed for you. Or use **Add work** and **Choose file...** for an image, MP4 video or `.glb` model. Drag a work's dot on the plan to move it: paintings snap to the nearest wall, sculptures go anywhere on the floor. Music files can be added to a speaker with **Add music file...**.
+   Files you add are kept in your browser, so **Preview** shows them before they are online.
 4. Press **Preview** to walk through your draft. Your draft is kept in this browser while you work.
-5. Press **Save file**, then upload the downloaded `exhibition.json` to your GitHub repo (**Add file > Upload files**) to publish it.
+5. To publish, press **Download everything (zip)**. Unzip it, then in your GitHub repo choose **Add file > Upload files** and drag in everything from the unzipped folder (it contains `exhibition.json` and folders like `art`). Commit, wait two minutes, and your gallery is updated. After that you can press **I uploaded them** to clear the list.
+   (**Save file** downloads only `exhibition.json`, for changes without new files.)
 
 ## Things you can set by hand in exhibition.json
 

@@ -40,6 +40,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .warn{font-size:12px;color:#b3261e;margin:2px 0 0}
 .door{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;margin-top:8px}
 .door input,.door select{margin-top:0}
+.frow{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;margin:4px 0;word-break:break-all}
+.frow em{color:#5b5b60;font-style:normal;white-space:nowrap}
+.frow button{padding:2px 8px}
 #status{font-size:13px;color:#2a6fdb;min-height:18px;margin:6px 0 0}
 #draft{background:#fff6d6;border:1px solid #e6cf7a;padding:10px;font-size:13px;margin-bottom:12px}
 #draft button{margin:8px 8px 0 0}
@@ -62,6 +65,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <button id="load">Load file</button>
       <button id="preview">Preview</button>
       <input id="loadIn" type="file" accept=".json,application/json" hidden>
+      <input id="pick" type="file" hidden>
     </div>
     <div id="status" role="status"></div>
 
@@ -79,9 +83,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     </details>
 
     <details open><summary>Works</summary>
-      <div class="bar" style="margin-top:8px"><button id="addWork">Add work</button></div>
+      <div class="bar" style="margin-top:8px"><button id="addWork">Add work</button><button id="addImgs">Add works from images...</button></div>
       <select id="workSel" aria-label="Choose a work"></select>
       <div id="workBox"></div>
+    </details>
+
+    <details open><summary>Files to upload</summary>
+      <div id="fileList" class="hint">No new files.</div>
+      <div class="bar"><button id="zipBtn" class="primary">Download everything (zip)</button><button id="clearFiles">I uploaded them</button></div>
+      <div class="hint">Images you add here are resized and renamed for you. They are kept in this browser, so Preview can show them. To publish: download the zip, unzip it, and upload everything inside to your GitHub repo.</div>
     </details>
   </div>
 </div>
@@ -214,7 +224,7 @@ cv.addEventListener('pointerdown', e => {
   let spHit = null; data.rooms.forEach(r => r.speakers.forEach(sp => { const q = spkWorld(r, sp); if (Math.abs((q[0] - x) * view.s) < 9 && Math.abs((q[1] - z) * view.s) < 11) spHit = {r, sp}; }));
   if (spHit) { selRoom = spHit.r; selSpk = spHit.sp; panelRoom(); drag = {type: 'speaker', r: spHit.r, sp: spHit.sp}; draw(); return; }
   const w = data.art.find(a => { const p = workPos(a); return p && Math.hypot((p[0] - x) * view.s, (p[1] - z) * view.s) < 10; });
-  if (w) { selWork = w; panelWork(); draw(); drag = {type: 'none'}; return; }
+  if (w) { selWork = w; panelWork(); draw(); drag = {type: 'work', a: w}; return; }
   const r = [...data.rooms].reverse().find(r => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2);
   if (r) { if (selRoom !== r) { selRoom = r; panelRoom(); } drag = {type: 'room', r, dx: x - r.x, dz: z - r.z}; draw(); }
   else { drag = {type: 'pan', px, py}; cv.classList.add('dragging'); }
@@ -227,6 +237,16 @@ cv.addEventListener('pointermove', e => {
     touch(); syncSpeaker();
   } else if (drag.type === 'room') {
     const [nx, nz] = snap(drag.r, wx(px) - drag.dx, wz(py) - drag.dz); drag.r.x = nx; drag.r.z = nz; touch(); syncRoomPos(); refreshWarn();
+  } else if (drag.type === 'work') {
+    const a = drag.a, x = wx(px), z = wz(py);
+    if (a.type === 'sculpture') {
+      const r = data.rooms.find(r => Math.abs(x - r.x) <= r.w / 2 - 0.5 && Math.abs(z - r.z) <= r.d / 2 - 0.5);
+      if (r) { a.room = r.id; a.x = Math.round((x - r.x) * 4) / 4; a.z = Math.round((z - r.z) * 4) / 4; }
+    } else {
+      const h = wallNear(x, z, Math.max(1.5, 30 / view.s));
+      if (h) { a.room = h.r.id; a.wall = h.wall; a.at = Math.max(-(h.len / 2 - 0.6), Math.min(h.len / 2 - 0.6, Math.round(h.at * 4) / 4)); }
+    }
+    touch(); panelWork();
   } else if (drag.type === 'pan') { view.x -= (px - drag.px) / view.s; view.z -= (py - drag.py) / view.s; drag.px = px; drag.py = py; draw(); }
 });
 const endDrag = () => { drag = null; cv.classList.remove('dragging'); };
@@ -271,12 +291,12 @@ function panelRoom() {
     <h4>Walls</h4>
     <label>Style <select id="wallStyle">${opts(WALLSTYLES, r.wall || 'plain')}</select></label>
     <div class="hint">With a pattern or an image, the wall colour above tints it. Use white for no tint.</div>
-    <div ${r.wall === 'image' ? '' : 'hidden'}><label>Image file (for example art/wall.jpg) <input id="wallImage" value="${esc(r.wallImage || '')}"></label></div>
+    <div ${r.wall === 'image' ? '' : 'hidden'}><label>Image file (for example art/wall.jpg) <input id="wallImage" value="${esc(r.wallImage || '')}"></label><button id="wallPick" style="margin-top:6px">Choose image...</button></div>
     <label>Tile size (m) <input id="wallScale" type="number" min="0.2" max="20" step="0.1" value="${r.wallScale || ''}" placeholder="automatic"></label>
     <h4>Floor</h4>
     <div class="two"><label>Style <select id="floorStyle">${opts(FLOORSTYLES, r.floor || 'wood')}</select></label>
     <label>Colour or tint <input id="floorCol" type="color" value="${esc(r.floorColor || ((r.floor === 'plain') ? '#c8c4bc' : '#ffffff'))}"></label></div>
-    <div ${r.floor === 'image' ? '' : 'hidden'}><label>Image file (for example art/floor.jpg) <input id="floorImage" value="${esc(r.floorImage || '')}"></label></div>
+    <div ${r.floor === 'image' ? '' : 'hidden'}><label>Image file (for example art/floor.jpg) <input id="floorImage" value="${esc(r.floorImage || '')}"></label><button id="floorPick" style="margin-top:6px">Choose image...</button></div>
     <label>Tile size (m) <input id="floorScale" type="number" min="0.2" max="20" step="0.1" value="${r.floorScale || ''}" placeholder="automatic"></label>
     <h4>Speakers (${r.speakers.length})</h4>
     <div id="spkBox"></div>
@@ -300,6 +320,8 @@ function panelRoom() {
   $('floorStyle').onchange = ev => { if (ev.target.value === 'wood') delete r.floor; else r.floor = ev.target.value; delete r.floorColor; panelRoom(); touch(); };
   $('floorCol').oninput = ev => { r.floorColor = ev.target.value; touch(); };
   $('floorImage').oninput = ev => { r.floorImage = ev.target.value; touch(); };
+  const roomImg = (key, style) => async () => { const f = (await pick('image/*', false))[0]; if (!f) return; try { const x = await addFile(f); r[style] = 'image'; r[key] = x.path; panelRoom(); touch(); setStatus('Added ' + x.path + '.'); } catch (err) { setStatus(err.message); } };
+  $('wallPick').onclick = roomImg('wallImage', 'wall'); $('floorPick').onclick = roomImg('floorImage', 'floor');
   $('floorScale').oninput = ev => { const v = parseFloat(ev.target.value); if (isNaN(v)) delete r.floorScale; else r.floorScale = v; touch(); };
   $('addSpk').onclick = () => {
     const w = r.w / 2 - 1.8, d = r.d / 2 - 1.5, c = [[w, -d], [-w, -d], [w, d], [-w, d], [0, -d], [0, d]][r.speakers.length % 6], sp = {x: c[0], z: c[1]};
@@ -319,10 +341,14 @@ function drawSpeakers() {
     <div class="two"><label>x (m) <input id="sx${i}" data-f="x" type="number" step="0.25" value="${sp.x}"></label><label>z (m) <input id="sz${i}" data-f="z" type="number" step="0.25" value="${sp.z}"></label></div>
     <label>Loudness: <b>${Math.round((sp.volume !== undefined ? sp.volume : 1) * 100)}%</b> <input data-f="vol" type="range" min="0" max="200" step="5" value="${Math.round((sp.volume !== undefined ? sp.volume : 1) * 100)}"></label>
     <label>How far the sound carries (m) <input data-f="range" type="number" min="3" max="60" step="1" value="${sp.range || 14}"></label>
-    <div class="bar" style="margin-top:8px"><button data-rm="${i}" class="danger">Remove speaker</button></div></details>`).join('') || '<p class="hint">No speakers: this room is silent.</p>';
+    <div class="bar" style="margin-top:8px"><button data-addmusic="${i}">Add music file...</button><button data-rm="${i}" class="danger">Remove speaker</button></div></details>`).join('') || '<p class="hint">No speakers: this room is silent.</p>';
   box.querySelectorAll('details').forEach((dt, i) => {
     const sp = r.speakers[i];
     dt.querySelector('summary').onclick = () => { selSpk = sp; draw(); };
+    dt.querySelector('[data-addmusic]').onclick = async () => {
+      const f = (await pick('audio/*', false))[0]; if (!f) return;
+      try { const x = await addFile(f); sp.music = (Array.isArray(sp.music) ? sp.music : sp.music ? [sp.music] : []).concat(x.path); selSpk = sp; panelRoom(); touch(); setStatus('Added ' + x.path + (x.note ? ' (' + x.note + ')' : '') + '.'); } catch (err) { setStatus(err.message); }
+    };
     dt.querySelectorAll('[data-f]').forEach(inp => inp.oninput = () => {
       selSpk = sp; const f = inp.dataset.f, v = inp.value;
       if (f === 'list') { const l = v.split('\n').map(t => t.trim()).filter(Boolean); if (l.length) sp.music = l; else delete sp.music; }
@@ -335,16 +361,22 @@ function drawSpeakers() {
 }
 
 // ---- Doorway tool and automatic joining of rooms ----
-function wallHit(x, z) {
-  let best = null; const tol = 12 / view.s;
+function wallNear(x, z, tol) {                 // the closest wall (of any room) to a point, with the position along it
+  let best = null;
   data.rooms.forEach(r => {
-    const hw = r.w / 2, hd = r.d / 2;
-    [['back', Math.abs(z - (r.z - hd)), Math.abs(x - r.x) <= hw, x - r.x, r.w], ['front', Math.abs(z - (r.z + hd)), Math.abs(x - r.x) <= hw, x - r.x, r.w],
-     ['left', Math.abs(x - (r.x - hw)), Math.abs(z - r.z) <= hd, z - r.z, r.d], ['right', Math.abs(x - (r.x + hw)), Math.abs(z - r.z) <= hd, z - r.z, r.d]].forEach(([wall, dist, inside, at, len]) => {
-      if (dist < tol && inside && (!best || dist < best.dist)) { const lim = len / 2 - DW / 2 - 0.3; best = {r, wall, dist, len, at: Math.max(-lim, Math.min(lim, Math.round(at * 2) / 2))}; }
+    const hw = r.w / 2, hd = r.d / 2, out = 0.3;
+    [['back', z - (r.z - hd), Math.abs(x - r.x) <= hw, x - r.x, r.w], ['front', (r.z + hd) - z, Math.abs(x - r.x) <= hw, x - r.x, r.w],
+     ['left', x - (r.x - hw), Math.abs(z - r.z) <= hd, z - r.z, r.d], ['right', (r.x + hw) - x, Math.abs(z - r.z) <= hd, z - r.z, r.d]].forEach(([wall, signed, inside, at, len]) => {
+      const dist = Math.abs(signed) + (signed < 0 ? out : 0);   // prefer the room the pointer is inside of
+      if (dist < tol && inside && (!best || dist < best.dist)) best = {r, wall, dist, len, at};
     });
   });
   return best;
+}
+function wallHit(x, z) {
+  const h = wallNear(x, z, 12 / view.s); if (!h) return null;
+  const lim = h.len / 2 - DW / 2 - 0.3; h.at = Math.max(-lim, Math.min(lim, Math.round(h.at * 2) / 2));
+  return h;
 }
 function otherSide(r, d) {                      // the room behind a doorway, and where the matching doorway belongs
   const [px, pz] = doorWorld(r, d), T = 0.15;
@@ -454,6 +486,7 @@ function panelWork() {
     ${txt('contact', 'Contact')}
     <label>Description <textarea data-k="desc">${esc(a.desc)}</textarea></label>
     <label>File (for example art/my-picture.jpg) <input id="wFile" value="${esc(a[fileKey(a)])}"></label>
+    <div class="bar" style="margin-top:6px"><button id="wPick">Choose file...</button></div>
     <label>Room <select id="wRoom">${data.rooms.map(r => `<option value="${esc(r.id)}" ${roomOf(a) === r ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
     ${sc ? `<div class="two"><label>x in room (m) <input id="wx" type="number" step="0.5" value="${a.x || 0}"></label><label>z in room (m) <input id="wz" type="number" step="0.5" value="${a.z || 0}"></label></div>
             <label>Height (m) <input id="wsize" type="number" step="0.1" min="0.2" value="${a.size || 1.2}"></label>
@@ -469,6 +502,10 @@ function panelWork() {
   });
   $('wType').onchange = e => { setType(a, e.target.value); panelWork(); touch(); };
   $('wFile').oninput = e => { a[fileKey(a)] = e.target.value; touch(); };
+  $('wPick').onclick = async () => {
+    const f = (await pick(a.type === 'video' ? 'video/*' : a.type === 'sculpture' ? '.glb' : 'image/*', false))[0]; if (!f) return;
+    try { const r = await addFile(f); a[fileKey(a)] = r.path; $('wFile').value = r.path; touch(); setStatus('Added ' + r.path + (r.note ? ' (' + r.note + ')' : '') + '. It shows in Preview.'); } catch (err) { setStatus(err.message); }
+  };
   $('wRoom').onchange = e => { a.room = e.target.value; touch(); };
   const numIn = (id, key) => { if ($(id)) $(id).oninput = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { a[key] = v; touch(); } }; };
   numIn('wx', 'x'); numIn('wz', 'z'); numIn('wsize', 'size'); numIn('wat', 'at'); numIn('wh', 'h');
@@ -478,10 +515,98 @@ function panelWork() {
   $('delWork').onclick = () => { if (!confirm('Delete "' + (a.title || 'this work') + '"?')) return; data.art = data.art.filter(w => w !== a); selWork = null; panelWork(); touch(); };
 }
 $('workSel').onchange = e => { selWork = data.art[+e.target.value]; panelWork(); draw(); };
+function freeSpot(r) {                         // the first wall position in a room that is not taken and not in a doorway
+  for (const wall of ['back', 'left', 'right', 'front']) {
+    const len = wall === 'back' || wall === 'front' ? r.w : r.d;
+    for (let at = -(len / 2 - 2.5); at <= len / 2 - 2.5; at += 3.5) {
+      const onDoor = r.doors.some(d => d.wall === wall && Math.abs(d.at - at) < DW / 2 + 1.8);
+      const taken = data.art.some(a => a.type !== 'sculpture' && roomOf(a) === r && (a.wall || 'back') === wall && Math.abs((a.at || 0) - at) < 3);
+      if (!onDoor && !taken) return {wall, at: Math.round(at * 4) / 4};
+    }
+  }
+  return {wall: 'back', at: 0};
+}
+const blankWork = (room, spot) => ({title: 'New work', artist: '', year: '', medium: '', desc: '', price: 'Not for sale', contact: '', img: '', h: 1.4, room: room.id, wall: spot.wall, at: spot.at});
 $('addWork').onclick = () => {
-  const a = {title: 'New work', artist: '', year: '', medium: '', desc: '', price: 'Not for sale', contact: '', img: '', h: 1.4, room: (selRoom || data.rooms[0]).id, wall: 'back', at: 0};
+  const room = selRoom || data.rooms[0], a = blankWork(room, freeSpot(room));
   data.art.push(a); selWork = a; panelWork(); touch();
 };
+$('addImgs').onclick = async () => {
+  const files = await pick('image/*', true), room = selRoom || data.rooms[0]; let n = 0;
+  for (const f of files) {
+    try {
+      const r = await addFile(f), a = blankWork(room, freeSpot(room));
+      a.img = r.path; a.title = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '); data.art.push(a); selWork = a; n++;
+    } catch (err) { setStatus(err.message); }
+  }
+  if (n) { panelWork(); touch(); setStatus('Added ' + n + ' work(s) in ' + room.name + '. Drag them on the plan to move them.'); }
+};
+
+// ---- Files added in the editor: resized, renamed, kept in this browser and exported as a zip ----
+let idb = null;
+const openDB = () => idb || (idb = new Promise((res, rej) => { const rq = indexedDB.open('gallery-editor', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('files'); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }));
+const dbDo = (mode, fn) => openDB().then(db => new Promise((res, rej) => { const rq = fn(db.transaction('files', mode).objectStore('files')); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }));
+const dbPut = (k, v) => dbDo('readwrite', s => s.put(v, k)), dbDel = k => dbDo('readwrite', s => s.delete(k)), dbClear = () => dbDo('readwrite', s => s.clear());
+const dbKeys = () => dbDo('readonly', s => s.getAllKeys()), dbGet = k => dbDo('readonly', s => s.get(k));
+const kb = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+const slug = n => n.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'file';
+const extOf = n => (n.match(/\.([^.]+)$/) || [0, ''])[1].toLowerCase();
+function pick(accept, multiple) {
+  return new Promise(res => { const i = $('pick'); i.accept = accept; i.multiple = !!multiple; i.value = ''; i.onchange = () => res([...i.files]); i.click(); });
+}
+async function resizeImage(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const q = c.getContext('2d'); q.fillStyle = '#fff'; q.fillRect(0, 0, w, h); q.drawImage(bmp, 0, 0, w, h);
+  return {w, h, blob: await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85))};
+}
+async function addFile(file) {
+  const ext = extOf(file.name); let folder, blob = file, name = slug(file.name) + '.' + ext, note = '';
+  if (file.type.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) {
+    folder = 'art'; const r = await resizeImage(file); blob = r.blob; name = slug(file.name) + '.jpg'; note = r.w + ' x ' + r.h + ', ' + kb(blob.size);
+  } else if (file.type.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) {
+    folder = 'video'; note = file.size > 20e6 ? 'large video, ' + kb(file.size) + '. Under about 20 MB loads faster' : kb(file.size);
+    if (ext === 'mov') note += '. MP4 (H.264) plays on every browser, MOV may not';
+  } else if (ext === 'glb') { folder = 'models'; note = file.size > 10e6 ? 'large model, ' + kb(file.size) + '. Under about 10 MB loads faster' : kb(file.size); }
+  else if (file.type.startsWith('audio/') || ['mp3', 'ogg', 'm4a', 'wav'].includes(ext)) { folder = 'music'; note = file.size > 8e6 ? 'large file, ' + kb(file.size) : kb(file.size); }
+  else throw new Error('This kind of file is not supported (use an image, MP4 video, .glb model or MP3).');
+  const path = folder + '/' + name;
+  try { await dbPut(path, {blob, size: blob.size, added: Date.now()}); } catch (e) { throw new Error('This browser cannot keep files (private window?).'); }
+  refreshFiles(); return {path, note};
+}
+async function refreshFiles() {
+  try {
+    const keys = await dbKeys(), rows = [];
+    for (const k of keys) { const v = await dbGet(k); rows.push(`<div class="frow"><span>${esc(k)} <em>${kb(v.size)}</em></span><button data-fdel="${esc(k)}" aria-label="Remove ${esc(k)}">x</button></div>`); }
+    $('fileList').innerHTML = rows.join('') || 'No new files.';
+    $('fileList').querySelectorAll('[data-fdel]').forEach(b => b.onclick = async () => { await dbDel(b.dataset.fdel); refreshFiles(); });
+  } catch (e) { $('fileList').textContent = 'This browser cannot keep files (private window?).'; }
+}
+const crcTable = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t.push(c >>> 0); } return t; })();
+const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+async function makeZip(files) {                 // a plain zip without compression, enough for photos, videos and music
+  const enc = new TextEncoder(), parts = [], central = []; let offset = 0;
+  for (const f of files) {
+    const data = new Uint8Array(await f.blob.arrayBuffer()), name = enc.encode(f.name), crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(12, 0x21, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    parts.push(lh, name, data);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(14, 0x21, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(ch, name); offset += 30 + name.length + data.length;
+  }
+  const size = central.reduce((n, p) => n + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], {type: 'application/zip'});
+}
+$('zipBtn').onclick = async () => {
+  try {
+    const files = [{name: 'exhibition.json', blob: new Blob([serialize(data)], {type: 'application/json'})}];
+    for (const k of await dbKeys()) files.push({name: k, blob: (await dbGet(k)).blob});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await makeZip(files)); a.download = 'gallery-publish.zip'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    setStatus('Downloaded gallery-publish.zip with exhibition.json and ' + (files.length - 1) + ' new file(s). Unzip it and upload everything inside to your GitHub repo.');
+  } catch (err) { setStatus('Could not make the zip: ' + err.message); }
+};
+$('clearFiles').onclick = async () => { if (!confirm('Clear this list? Only do this after you uploaded the files to GitHub, because Preview will no longer show them from this browser.')) return; await dbClear(); refreshFiles(); };
 
 // ---- Files and preview -----------------------------------------------------------------------------------------------------
 $('save').onclick = () => {
@@ -499,7 +624,7 @@ $('preview').onclick = () => { touch(); window.open('index.html?preview=1', '_bl
 
 function refresh() { panelExhibition(); panelRoom(); panelWork(); draw(); }
 function start(d) {
-  data = normalize(d); selRoom = data.rooms[0]; selWork = null; refresh(); fit(); draw();
+  data = normalize(d); selRoom = data.rooms[0]; selWork = null; refresh(); fit(); draw(); refreshFiles();
   let draft = null; try { draft = localStorage.getItem('gallery-draft'); } catch (e) {}
   if (draft && draft !== serialize(data)) {
     $('draftTime').textContent = localStorage.getItem('gallery-draft-time') || 'earlier';
