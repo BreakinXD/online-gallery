@@ -64,6 +64,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <button id="save" class="primary">Save file</button>
       <button id="load">Load file</button>
       <button id="preview">Preview</button>
+      <button id="walk">Walk in here</button>
       <input id="loadIn" type="file" accept=".json,application/json" hidden>
       <input id="pick" type="file" hidden>
     </div>
@@ -73,8 +74,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <label>Title <input id="exTitle"></label>
       <label>Subtitle <input id="exSub"></label>
       <label>Entrance text (separate paragraphs with a blank line) <textarea id="exIntro"></textarea></label>
-      <label>Suggested path (room ids in order) <input id="exPath"></label>
-      <div class="hint" id="roomIds"></div>
+      <label>Visitors start in <select id="exStart"></select></label>
+      <h4>Suggested path</h4>
+      <div id="pathBox"></div>
+      <div class="two" style="margin-top:6px"><select id="pathAdd" aria-label="Room to add"></select><button id="pathAddBtn">Add stop</button></div>
     </details>
 
     <details open><summary>Rooms</summary>
@@ -86,6 +89,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div class="bar" style="margin-top:8px"><button id="addWork">Add work</button><button id="addImgs">Add works from images...</button></div>
       <select id="workSel" aria-label="Choose a work"></select>
       <div id="workBox"></div>
+    </details>
+
+    <details open><summary>Weight check</summary>
+      <div class="bar" style="margin-top:8px"><button id="weighBtn">Check weight</button></div>
+      <div id="weighOut" class="hint">Estimates how heavy your exhibition is for weak computers and slow connections.</div>
     </details>
 
     <details open><summary>Files to upload</summary>
@@ -204,6 +212,23 @@ function draw() {
     g.fill();
     if (a === selWork) { g.strokeStyle = '#2a6fdb'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 10, 0, 7); g.stroke(); }
   });
+  data.rooms.forEach(r => {
+    const t = r.text; if (!t) return;
+    const q = doorWorld(r, {wall: t.wall || 'back', at: t.at !== undefined ? t.at : -(r.w / 2 - 1.4)}), horiz = (t.wall || 'back') === 'back' || t.wall === 'front', a = 0.8 * view.s;
+    g.strokeStyle = '#8a8a90'; g.lineWidth = 4; g.beginPath();
+    if (horiz) { g.moveTo(sx(q[0]) - a, sz(q[1])); g.lineTo(sx(q[0]) + a, sz(q[1])); } else { g.moveTo(sx(q[0]), sz(q[1]) - a); g.lineTo(sx(q[0]), sz(q[1]) + a); }
+    g.stroke();
+  });
+  const ids = (data.exhibition.path || []).filter(id => data.rooms.some(r => r.id === id)), pts = [], stops = {};
+  ids.forEach((id, k) => {
+    const r = data.rooms.find(q => q.id === id); (stops[id] = stops[id] || []).push(k + 1);
+    if (k > 0) { const prev = data.rooms.find(q => q.id === ids[k - 1]), d = prev.doors.map(dd => doorWorld(prev, dd)).find(([dx, dz]) => Math.abs(dx - r.x) <= r.w / 2 + 0.1 && Math.abs(dz - r.z) <= r.d / 2 + 0.1); if (d) pts.push(d); }
+    pts.push([r.x, r.z]);
+  });
+  if (pts.length > 1) { g.save(); g.setLineDash([6, 5]); g.strokeStyle = '#2a6fdb'; g.lineWidth = 2; g.beginPath(); pts.forEach((q, k) => k ? g.lineTo(sx(q[0]), sz(q[1])) : g.moveTo(sx(q[0]), sz(q[1]))); g.stroke(); g.restore(); }
+  g.font = 'bold 11px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  Object.keys(stops).forEach(id => { const r = data.rooms.find(q => q.id === id), t = stops[id].join(','), w = g.measureText(t).width + 10; g.fillStyle = '#2a6fdb'; g.fillRect(sx(r.x) - w / 2, sz(r.z) - 8, w, 16); g.fillStyle = '#fff'; g.fillText(t, sx(r.x), sz(r.z)); });
+  g.textAlign = 'start'; g.textBaseline = 'alphabetic';
   if (tool === 'door' && hover) {
     const q = doorWorld(hover.r, {wall: hover.wall, at: hover.at}), horiz = hover.wall === 'back' || hover.wall === 'front', a = DW / 2 * view.s;
     g.strokeStyle = '#2a6fdb'; g.lineWidth = 6; g.beginPath();
@@ -262,13 +287,22 @@ addEventListener('resize', draw);
 // ---- Side panel: exhibition ---------------------------------------------------------------------
 function panelExhibition() {
   const ex = data.exhibition;
-  $('exTitle').value = ex.title || ''; $('exSub').value = ex.subtitle || ''; $('exIntro').value = (ex.intro || []).join('\n\n'); $('exPath').value = (ex.path || []).join(', ');
-  $('roomIds').textContent = 'Room ids: ' + data.rooms.map(r => r.id).join(', ');
+  $('exTitle').value = ex.title || ''; $('exSub').value = ex.subtitle || ''; $('exIntro').value = (ex.intro || []).join('\n\n');
+  const name = id => (data.rooms.find(r => r.id === id) || {name: id + ' (missing)'}).name, path = ex.path = ex.path || [];
+  $('exStart').innerHTML = data.rooms.map(r => `<option value="${esc(r.id)}" ${r.id === (ex.start || data.rooms[0].id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+  $('pathAdd').innerHTML = data.rooms.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
+  const box = $('pathBox');
+  box.innerHTML = path.map((id, k) => `<div class="frow"><span>${k + 1}. ${esc(name(id))}</span><span><button data-pu="${k}" aria-label="Move up">&uarr;</button> <button data-pd="${k}" aria-label="Move down">&darr;</button> <button data-px="${k}" aria-label="Remove">x</button></span></div>`).join('') || '<p class="hint">No path yet. Add stops below.</p>';
+  const mv = (k, d) => { const j = k + d; if (j < 0 || j >= path.length) return; [path[k], path[j]] = [path[j], path[k]]; panelExhibition(); touch(); };
+  box.querySelectorAll('[data-pu]').forEach(b => b.onclick = () => mv(+b.dataset.pu, -1));
+  box.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => mv(+b.dataset.pd, 1));
+  box.querySelectorAll('[data-px]').forEach(b => b.onclick = () => { path.splice(+b.dataset.px, 1); panelExhibition(); touch(); });
 }
 $('exTitle').oninput = e => { data.exhibition.title = e.target.value; touch(); };
 $('exSub').oninput = e => { data.exhibition.subtitle = e.target.value; touch(); };
 $('exIntro').oninput = e => { data.exhibition.intro = e.target.value.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean); touch(); };
-$('exPath').oninput = e => { data.exhibition.path = e.target.value.split(',').map(s => s.trim()).filter(Boolean); touch(); };
+$('exStart').onchange = e => { data.exhibition.start = e.target.value; touch(); };
+$('pathAddBtn').onclick = () => { data.exhibition.path.push($('pathAdd').value); panelExhibition(); touch(); };
 
 // ---- Side panel: rooms ----------------------------------------------------------------------------------
 const num = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -298,6 +332,14 @@ function panelRoom() {
     <label>Colour or tint <input id="floorCol" type="color" value="${esc(r.floorColor || ((r.floor === 'plain') ? '#c8c4bc' : '#ffffff'))}"></label></div>
     <div ${r.floor === 'image' ? '' : 'hidden'}><label>Image file (for example art/floor.jpg) <input id="floorImage" value="${esc(r.floorImage || '')}"></label><button id="floorPick" style="margin-top:6px">Choose image...</button></div>
     <label>Tile size (m) <input id="floorScale" type="number" min="0.2" max="20" step="0.1" value="${r.floorScale || ''}" placeholder="automatic"></label>
+    <h4>Lighting</h4>
+    <label>Fixtures <select id="lighting">${opts([['none', 'None'], ['panels', 'Ceiling panels'], ['spots', 'Spotlights above works']], r.lighting || 'none')}</select></label>
+    <div class="hint">Fixtures are decoration, so they do not slow the gallery down.</div>
+    <h4>Wall text</h4>
+    <label>Title <input id="wtTitle" value="${esc(r.text ? r.text.title : '')}"></label>
+    <label>Text <textarea id="wtBody">${esc(r.text ? r.text.body : '')}</textarea></label>
+    <div class="two"><label>Wall <select id="wtWall">${WALLS.map(w => `<option value="${w}" ${((r.text && r.text.wall) || 'back') === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
+    <label>Position along wall (m) <input id="wtAt" type="number" step="0.5" value="${r.text && r.text.at !== undefined ? r.text.at : -Math.round((r.w / 2 - 1.4) * 2) / 2}"></label></div>
     <h4>Speakers (${r.speakers.length})</h4>
     <div id="spkBox"></div>
     <div class="bar" style="margin-top:8px"><button id="addSpk">Add speaker</button></div>
@@ -307,12 +349,19 @@ function panelRoom() {
     <div class="bar" style="margin-top:10px"><button id="addDoor">Add doorway</button><button id="connect">Connect touching rooms</button><button id="delRoom" class="danger">Delete room</button></div>
     ${r.model ? '<p class="hint">This room uses a Blender model (' + esc(r.model) + '). Changing its size will not change the model. <button id="rmModel">Use the plain room</button></p>' : ''}`;
   const set = (id, key, lo, hi) => $(id).oninput = e => { const v = parseFloat(e.target.value); if (isNaN(v)) return; r[key] = lo === undefined ? v : num(v, lo, hi); panelExhibition(); touch(); refreshWarn(); };
-  $('rname').oninput = e => { r.name = e.target.value; touch(); };
+  $('rname').oninput = e => { r.name = e.target.value; panelExhibition(); touch(); };
   set('rw', 'w', 4, 80); set('rd', 'd', 4, 80); set('rh', 'h', 3.2, 10); set('rx', 'x'); set('rz', 'z');
   $('rcol').oninput = e => { r.color = e.target.value; touch(); };
   $('addDoor').onclick = () => { r.doors.push({wall: 'right', at: 0}); drawDoorRows(); touch(); };
   $('delRoom').onclick = delRoom;
   refreshWarn(); drawSpeakers();
+  $('lighting').onchange = ev => { if (ev.target.value === 'none') delete r.lighting; else r.lighting = ev.target.value; touch(); };
+  const wt = () => r.text || (r.text = {title: '', body: '', wall: $('wtWall').value, at: parseFloat($('wtAt').value) || 0});
+  const wtClean = () => { if (r.text && !r.text.title && !r.text.body) delete r.text; touch(); };
+  $('wtTitle').oninput = ev => { wt().title = ev.target.value; wtClean(); };
+  $('wtBody').oninput = ev => { wt().body = ev.target.value; wtClean(); };
+  $('wtWall').onchange = ev => { if (r.text) { r.text.wall = ev.target.value; touch(); } };
+  $('wtAt').oninput = ev => { const v = parseFloat(ev.target.value); if (r.text && !isNaN(v)) { r.text.at = v; touch(); } };
   $('connect').onclick = () => { const n = connectRoom(r); drawDoorRows(); touch(); setStatus(n ? 'Added ' + n + ' doorway(s).' : 'No new doorways were needed.'); };
   $('wallStyle').onchange = ev => { if (ev.target.value === 'plain') delete r.wall; else r.wall = ev.target.value; panelRoom(); touch(); };
   $('wallImage').oninput = ev => { r.wallImage = ev.target.value; touch(); };
@@ -490,6 +539,7 @@ function panelWork() {
     <label>Room <select id="wRoom">${data.rooms.map(r => `<option value="${esc(r.id)}" ${roomOf(a) === r ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
     ${sc ? `<div class="two"><label>x in room (m) <input id="wx" type="number" step="0.5" value="${a.x || 0}"></label><label>z in room (m) <input id="wz" type="number" step="0.5" value="${a.z || 0}"></label></div>
             <label>Height (m) <input id="wsize" type="number" step="0.1" min="0.2" value="${a.size || 1.2}"></label>
+            <label>Plinth height (m, 0 for none) <input id="wplinth" type="number" step="0.1" min="0" value="${a.plinth !== undefined ? a.plinth : 0.9}"></label>
             <label class="chk"><input id="wspin" type="checkbox" ${a.spin ? 'checked' : ''}>Turns slowly</label>`
          : `<div class="two"><label>Wall <select id="wWall">${WALLS.map(w => `<option value="${w}" ${a.wall === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
             <label>Position along wall (m) <input id="wat" type="number" step="0.5" value="${a.at || 0}"></label></div>
@@ -508,7 +558,7 @@ function panelWork() {
   };
   $('wRoom').onchange = e => { a.room = e.target.value; touch(); };
   const numIn = (id, key) => { if ($(id)) $(id).oninput = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { a[key] = v; touch(); } }; };
-  numIn('wx', 'x'); numIn('wz', 'z'); numIn('wsize', 'size'); numIn('wat', 'at'); numIn('wh', 'h');
+  numIn('wx', 'x'); numIn('wz', 'z'); numIn('wsize', 'size'); numIn('wplinth', 'plinth'); numIn('wat', 'at'); numIn('wh', 'h');
   if ($('wWall')) $('wWall').onchange = e => { a.wall = e.target.value; touch(); };
   if ($('wspin')) $('wspin').onchange = e => { a.spin = e.target.checked; touch(); };
   if ($('wsound')) $('wsound').onchange = e => { a.sound = e.target.checked; touch(); };
@@ -607,6 +657,38 @@ $('zipBtn').onclick = async () => {
   } catch (err) { setStatus('Could not make the zip: ' + err.message); }
 };
 $('clearFiles').onclick = async () => { if (!confirm('Clear this list? Only do this after you uploaded the files to GitHub, because Preview will no longer show them from this browser.')) return; await dbClear(); refreshFiles(); };
+
+// ---- Weight check: how heavy is the exhibition for weak computers? ----
+async function sizeOf(path) {
+  let plain = path; try { plain = decodeURIComponent(path); } catch (e) {}
+  for (const k of [path, plain]) { try { const v = await dbGet(k); if (v) return v.size; } catch (e) {} }
+  try { const r = await fetch(path, {method: 'HEAD', cache: 'no-store'}); if (r.ok) return +r.headers.get('content-length') || null; } catch (e) {}
+  return null;
+}
+async function weigh() {
+  const files = {}, add = (p, k) => { if (p) files[p] = k; };
+  data.art.forEach(a => { if (a.type === 'video') add(a.video, 'video'); else if (a.type === 'sculpture') add(a.model, 'model'); else add(a.img, 'image'); });
+  data.rooms.forEach(r => { if (r.wall === 'image') add(r.wallImage, 'image'); if (r.floor === 'image') add(r.floorImage, 'image'); add(r.model, 'model'); r.speakers.forEach(sp => (Array.isArray(sp.music) ? sp.music : sp.music ? [sp.music] : []).forEach(m => add(m, 'music'))); });
+  const rows = [], tot = {image: 0, video: 0, model: 0, music: 0}; let unknown = 0;
+  for (const p of Object.keys(files)) { const n = await sizeOf(p); if (n === null) unknown++; else { rows.push({p, n, k: files[p]}); tot[files[p]] += n; } }
+  const first = tot.image + tot.model + 0.8e6, MB = n => (n / 1e6).toFixed(1) + ' MB', nsp = data.rooms.reduce((n, r) => n + r.speakers.length, 0);
+  const verdict = first <= 15e6 ? ['Good', '#1a7f37'] : first <= 30e6 ? ['Heavy', '#9a6700'] : ['Too heavy', '#b3261e'], tips = [];
+  rows.filter(r => r.k === 'image' && r.n > 6e5).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Add it again with "Choose file..." to resize it.'));
+  rows.filter(r => r.k === 'model' && r.n > 5e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Models under about 5 MB load faster.'));
+  rows.filter(r => r.k === 'video' && r.n > 20e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Videos under about 20 MB are better.'));
+  rows.filter(r => r.k === 'music' && r.n > 8e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. A smaller MP3 loads faster.'));
+  if (nsp > 8) tips.push('You have ' + nsp + ' speakers. Many speakers can slow weak devices.');
+  if (data.rooms.length > 8) tips.push('You have ' + data.rooms.length + ' rooms. The gallery uses at most 4 real lights, but every room adds walls to draw.');
+  if (unknown) tips.push(unknown + ' file(s) could not be measured. They are probably not uploaded yet.');
+  const top = [...rows].sort((a, b) => b.n - a.n).slice(0, 5), row = (t, v) => `<div class="frow"><span>${esc(t)}</span><em>${v}</em></div>`;
+  $('weighOut').innerHTML = `<p><b style="color:${verdict[1]}">${verdict[0]}</b>: about ${MB(first)} to load at the start (images and models, plus about 0.8 MB of code). The goal is under 15 MB.</p>` +
+    row('Images', MB(tot.image)) + row('3D models', MB(tot.model)) + row('Video (loads when you get near)', MB(tot.video)) + row('Music (loads when you get near)', MB(tot.music)) +
+    row('Rooms / works / speakers', data.rooms.length + ' / ' + data.art.length + ' / ' + nsp) +
+    (top.length ? '<p>Largest files:</p>' + top.map(r => row(r.p, MB(r.n))).join('') : '') +
+    (tips.length ? '<p>What to improve:</p><ul>' + tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<p>Nothing to improve.</p>');
+}
+$('weighBtn').onclick = () => { $('weighOut').textContent = 'Measuring...'; weigh().catch(err => { $('weighOut').textContent = 'Could not measure: ' + err.message; }); };
+$('walk').onclick = () => { touch(); window.open('index.html?preview=1&room=' + encodeURIComponent((selRoom || data.rooms[0]).id), '_blank'); };
 
 // ---- Files and preview -----------------------------------------------------------------------------------------------------
 $('save').onclick = () => {

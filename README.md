@@ -11,8 +11,6 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `GLTFLoader.js`: loads 3D models
 - `ROADMAP.md`: the plan
 
-- https://breakinxd.github.io/online-gallery/
-- https://breakinxd.github.io/online-gallery/editor.html
 ## Controls
 
 - W A S D: walk (Shift to walk faster). Mouse: look around. Touch screens: drag to look, use the buttons to walk.
@@ -31,11 +29,20 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 5. To publish, press **Download everything (zip)**. Unzip it, then in your GitHub repo choose **Add file > Upload files** and drag in everything from the unzipped folder (it contains `exhibition.json` and folders like `art`). Commit, wait two minutes, and your gallery is updated. After that you can press **I uploaded them** to clear the list.
    (**Save file** downloads only `exhibition.json`, for changes without new files.)
 
+## More in the editor
+
+- **Suggested path:** a list of rooms in the order you suggest. Move stops up and down, and see the blue dotted line on the plan. Choose which room visitors start in.
+- **Wall text** for each room: a title and a text, on the wall and position you choose.
+- **Lighting** for each room: none, ceiling panels, or spotlights above the works. These are decoration only, so they cost almost nothing. The gallery never uses more than 4 real lights, however many rooms you have.
+- **Plinth height** for each sculpture (0 for none).
+- **Walk in here:** opens the preview inside the selected room, instead of at the start.
+- **Check weight:** estimates how much a visitor has to download at the start, lists your largest files, and tells you what to shrink. The goal is under 15 MB, so weak computers and slow connections stay fast.
+
 ## Things you can set by hand in exhibition.json
 
-Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
+Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `lighting` (`panels` or `spots`), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
 
-Works: `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `index.html`.
+Exhibition: `start` (the id of the first room). Works: `plinth` (sculpture, in metres), `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `index.html`.
 
 ## Tips
 

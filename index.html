@@ -123,7 +123,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xe9eaec);
 const cam = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
 cam.rotation.order = 'YXZ';
-cam.position.set(0, 1.65, 5);
+const startRoom = ROOMS.find(r => r.id === (new URLSearchParams(location.search).get('room') || EXHIBITION.start)) || ROOMS.find(r => r.id === 'hall') || ROOMS[0];
+cam.position.set(startRoom.x, 1.65, startRoom.z + startRoom.d / 2 - 2);
 
 const mat = c => new THREE.MeshLambertMaterial({color: c});
 let visTarget = null;                         // while a room is built, its plain walls and floor are collected here
@@ -225,11 +226,21 @@ ROOMS.forEach((room, ri) => {
   visTarget = null;
   // If two rooms overlap exactly, the later room always wins instead of the surfaces flickering
   room._vis.forEach(m => { m.material.polygonOffset = true; m.material.polygonOffsetFactor = -(ri + 1); m.material.polygonOffsetUnits = -(ri + 1); });
-  const l = new THREE.PointLight(0xfff4e6, 0.5, 22); l.position.set(room.x, H - 0.4, room.z); scene.add(l);
+  if (room.lighting === 'panels') {            // decorative ceiling panels (cost nothing)
+    const rows = Math.max(1, Math.floor(room.d / 5)), len = Math.min(room.w * 0.5, 8), pm = new THREE.MeshBasicMaterial({color: 0xffffff}), gap = room.d / (rows + 1);
+    for (let k = 0; k < rows; k++) room._vis.push(box(len, 0.04, 0.35, pm, room.x, H - 0.03, room.z - room.d / 2 + gap * (k + 1)));
+  }
 });
 
-// Bench in the middle of the main hall
-box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0); solid(-1.5, 1.5, -0.45, 0.45);
+const lamps = Array.from({length: Math.min(4, ROOMS.length)}, () => { const l = new THREE.PointLight(0xfff4e6, 0.5, 22); scene.add(l); return l; });
+function placeLamps() {                         // real lights are limited to 4: they sit in the rooms nearest to the visitor
+  const p = cam.position, near = ROOMS.length <= lamps.length ? ROOMS : [...ROOMS].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+  lamps.forEach((l, i) => l.position.set(near[i].x, (near[i].h || 4.2) - 0.4, near[i].z));
+}
+placeLamps();
+
+// Bench in the middle of the main hall (only if there is a room at the centre)
+if (ROOMS.some(r => Math.abs(r.x) < r.w / 2 && Math.abs(r.z) < r.d / 2)) { box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0); solid(-1.5, 1.5, -0.45, 0.45); }
 
 // ---- Placeholder artwork drawn in code (replace with real images later) --------
 const PAL = [['#1d3557','#457b9d','#f1faee','#e63946'], ['#264653','#2a9d8f','#e9c46a','#f4a261'],
@@ -261,6 +272,17 @@ function dims(a, ratio) {
 const roomOf = a => ROOMS.find(r => r.id === (a.room || 'hall')) || ROOMS[0];
 
 // Paintings, photographs and video screens hang on a wall
+let glowTex = null;
+function addSpot(g, w, h, R) {
+  if (!glowTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'), gr = q.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,244,225,0.9)'); gr.addColorStop(1, 'rgba(255,244,225,0)'); q.fillStyle = gr; q.fillRect(0, 0, 128, 128); glowTex = new THREE.CanvasTexture(c);
+  }
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(w + 2.2, h + 2.2), new THREE.MeshBasicMaterial({map: glowTex, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending}));
+  glow.position.set(0, 0.3, 0.012); g.add(glow);
+  const top = (R.h || 4.2) - 1.7, lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.18, 12), mat(0x1f2023)); lamp.position.set(0, top - 0.1, 0.9); g.add(lamp);
+  const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.06, 12), new THREE.MeshBasicMaterial({color: 0xfff4d6})); bulb.rotation.x = Math.PI / 2; bulb.position.set(0, top - 0.2, 0.9); g.add(bulb);
+}
 function addWallWork(a, i) {
   const R = roomOf(a), photo = a.type === 'photo', video = a.type === 'video';
   const bd = photo ? 0.34 : video ? 0.12 : 0.16, fcol = photo ? 0xf6f6f3 : video ? 0x0c0c0d : 0x1b1b1c;
@@ -272,6 +294,7 @@ function addWallWork(a, i) {
   const o = WT / 2, hw = R.w / 2, hd = R.d / 2;
   const [x, z, ry] = {back: [R.x + a.at, R.z - hd + o, 0], front: [R.x + a.at, R.z + hd - o, Math.PI], left: [R.x - hw + o, R.z + a.at, Math.PI / 2], right: [R.x + hw - o, R.z + a.at, -Math.PI / 2]}[a.wall];
   g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g); dots.push({x, z});
+  if (R.lighting === 'spots') addSpot(g, w, h, R);
   const refit = (w2, h2) => {
     frame.geometry.dispose(); frame.geometry = new THREE.BoxGeometry(w2 + bd, h2 + bd, 0.06);
     pic.geometry.dispose(); pic.geometry = new THREE.PlaneGeometry(w2, h2);
@@ -296,9 +319,9 @@ function addWallWork(a, i) {
 
 // Sculptures stand on a plinth. Without a model file a test shape is shown.
 function addSculpture(a) {
-  const R = roomOf(a), x = R.x + (a.x || 0), z = R.z + (a.z || 0), PH = 0.9;
-  const plinth = box(0.7, PH, 0.7, 0xe8e8e5, x, PH / 2, z); solid(x - 0.35, x + 0.35, z - 0.35, z + 0.35);
-  plinth.userData = a; picks.push(plinth); dots.push({x, z});
+  const R = roomOf(a), x = R.x + (a.x || 0), z = R.z + (a.z || 0), PH = a.plinth !== undefined ? a.plinth : 0.9;
+  solid(x - 0.35, x + 0.35, z - 0.35, z + 0.35); dots.push({x, z});
+  if (PH > 0) { const plinth = box(0.7, PH, 0.7, 0xe8e8e5, x, PH / 2, z); plinth.userData = a; picks.push(plinth); }
   const holder = new THREE.Group(); holder.position.set(x, PH, z); scene.add(holder);
   if (a.spin) spinners.push(holder);
   const finish = obj => obj.traverse(m => { if (m.isMesh) { m.userData = a; picks.push(m); } });
@@ -574,6 +597,7 @@ function loop() {
     tryMove(0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp);
   }
   cam.rotation.set(pitch, yaw, 0);
+  if (ROOMS.length > lamps.length) placeLamps();
   hud();
   audioUpdate();
   videoUpdate();

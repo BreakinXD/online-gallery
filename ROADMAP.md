@@ -16,8 +16,8 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 - [x] B1. Editor skeleton: floor plan view, drag rooms with snapping, set a room's width, length and height, doorway list with warnings, a form for works, save and load `exhibition.json`, the gallery reads that file, preview of your draft
 - [x] B2. Walls and floors: doorway tool (click on a wall), rooms join automatically, wall and floor styles (presets, or your own image)
 - [x] B3. Place works: drag works on the plan (paintings snap to walls, sculptures to the floor), add files from the editor, images are resized automatically, one zip to publish everything
-- [ ] B4. (several speakers per room with position, loudness and playlists are done) Plinths, light fixtures, wall texts and the suggested path
-- [ ] B5. "Walk in" preview button, and a weight meter that warns when the exhibition is too heavy for weak computers
+- [x] B4. Speakers (several per room), plinth height, lighting fixtures, wall texts and the suggested path as a list
+- [x] B5. "Walk in here" preview, start room, and a weight check that warns when the exhibition is too heavy for weak computers
 
 ## Phase C: fast on weak computers
 - [ ] C1. Automatic resizing of images and video, size limits for 3D models
