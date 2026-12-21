@@ -20,14 +20,16 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 ## Using the editor
 
 1. Open `editor.html` on your site. It loads `exhibition.json`.
-2. Drag rooms on the floor plan, set their width, length, height and colour, and add doorways. Both rooms need a doorway at the same spot. A red doorway means something does not match.
+2. Drag rooms on the floor plan and set their width, length, height and colour. Choose a wall and floor style for each room: paint, plaster, brick, concrete, tiles, wood, or your own image (put the image in `art` and type its file name). With a pattern or image the colour tints it.
+   Add doorways with the **Doorway tool**: click on a wall, and the room next door gets a matching doorway. Click a doorway again to remove it. **Connect touching rooms** adds doorways wherever a room touches another one. A red doorway means something does not match.
+   Give each room as many speakers as you like (**Add speaker**). Drag a speaker on the plan, set its playlist, loudness and how far it carries.
 3. Add works and fill in their details. Type the file name of the image, video or model, for example `art/my-picture.jpg`.
 4. Press **Preview** to walk through your draft. Your draft is kept in this browser while you work.
 5. Press **Save file**, then upload the downloaded `exhibition.json` to your GitHub repo (**Add file > Upload files**) to publish it.
 
 ## Things you can set by hand in exhibition.json
 
-Rooms: `music` (a playlist like `["music/a.mp3"]`, or `false` for no speaker), `speaker` (`{"x":6,"z":-5}`), `volume` (1 is normal, 0.5 is half as loud), `range`, `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
+Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
 
 Works: `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `index.html`.
 

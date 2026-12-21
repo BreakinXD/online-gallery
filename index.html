@@ -74,6 +74,21 @@ canvas{display:block;touch-action:none}
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
+// Files added in the editor are kept in this browser; in preview mode they are used instead of files on the site.
+const PREVIEW = {};
+const U = p => { try { return PREVIEW[p] || PREVIEW[decodeURIComponent(p)] || p; } catch (e) { return p; } };
+function loadPreviewFiles() {
+  return new Promise(res => {
+    try {
+      const rq = indexedDB.open('gallery-editor', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('files'); rq.onerror = () => res();
+      rq.onsuccess = () => {
+        const c = rq.result.transaction('files').objectStore('files').openCursor();
+        c.onsuccess = () => { const cur = c.result; if (cur) { PREVIEW[cur.key] = URL.createObjectURL(cur.value.blob); cur.continue(); } else res(); };
+        c.onerror = () => res();
+      };
+    } catch (e) { res(); }
+  });
+}
 function loadData() {
   const set = d => {
     window.EXHIBITION = d.exhibition || {title: 'Online Gallery', subtitle: '', intro: [], path: []};
@@ -81,7 +96,7 @@ function loadData() {
     window.ART = d.art || [];
   };
   if (location.search.indexOf('preview') >= 0) {
-    try { const d = JSON.parse(localStorage.getItem('gallery-draft')); if (d && d.rooms) { set(d); return Promise.resolve(); } } catch (e) {}
+    try { const d = JSON.parse(localStorage.getItem('gallery-draft')); if (d && d.rooms) { set(d); return loadPreviewFiles(); } } catch (e) {}
   }
   return fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('no json'); return r.json(); }).then(set)
     .catch(() => new Promise(res => { const s = document.createElement('script'); s.src = 'exhibition.js?v=' + Date.now(); s.onload = res; s.onerror = res; document.head.appendChild(s); }));
@@ -113,7 +128,7 @@ cam.position.set(0, 1.65, 5);
 const mat = c => new THREE.MeshLambertMaterial({color: c});
 let visTarget = null;                         // while a room is built, its plain walls and floor are collected here
 function box(w, h, d, c, x, y, z) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), c && c.isMaterial ? c : mat(c));
   m.position.set(x, y, z); scene.add(m); if (visTarget) visTarget.push(m); return m;
 }
 
@@ -133,8 +148,9 @@ function buildWall(room, side) {
     const c = (a + b) / 2 + mid, ln = b - a, hh = y1 - y0, y = (y0 + y1) / 2;
     // Each room builds only the inner half of its wall, so two rooms sharing a wall never overlap and never flicker
     const HT = WT / 2, wc = fixed + inward * HT / 2, w0 = Math.min(fixed, fixed + inward * HT), w1 = Math.max(fixed, fixed + inward * HT);
-    if (horiz) { box(ln, hh, HT, room.color, c, y, wc); if (isSolid) solid(a + mid, b + mid, w0, w1); }
-    else { box(HT, hh, ln, room.color, wc, y, c); if (isSolid) solid(w0, w1, a + mid, b + mid); }
+    const wm = room._wallMat, mesh = horiz ? box(ln, hh, HT, wm, c, y, wc) : box(HT, hh, ln, wm, wc, y, c);
+    if (wm.userData.textured) worldUV(mesh, wm.userData.scale);
+    if (isSolid) { if (horiz) solid(a + mid, b + mid, w0, w1); else solid(w0, w1, a + mid, b + mid); }
   };
   let cur = -len / 2;
   doors.forEach(at => { piece(cur, at - DW / 2, 0, H, true); piece(at - DW / 2, at + DW / 2, DH, H, false); cur = at + DW / 2; });
@@ -147,12 +163,62 @@ const fg = fc.getContext('2d');
 for (let i = 0; i < 8; i++) { fg.fillStyle = `hsl(28,${18 + i * 2}%,${44 + (i % 3) * 4}%)`; fg.fillRect(i * 32 + 1, 0, 30, 256); }
 const floorTex = new THREE.CanvasTexture(fc);
 
+// ---- Wall and floor styles: plain colour, patterns drawn in code (tinted by the colour), or your own image ----
+const DEFSCALE = {wood: 2, concrete: 2, tiles: 2, plaster: 2, brick: 1.2};   // metres covered by one tile of the pattern
+const texCache = {};
+function styleTexture(style) {
+  if (texCache[style]) return texCache[style];
+  let c;
+  if (style === 'wood') c = fc;
+  else {
+    c = document.createElement('canvas'); c.width = c.height = 256;
+    const q = c.getContext('2d'), r = rng(style.length * 131 + 7);
+    if (style === 'brick') {
+      q.fillStyle = '#e4e4e0'; q.fillRect(0, 0, 256, 256);
+      for (let row = 0; row < 12; row++) for (let k = -1; k < 5; k++) { const l = 168 + r() * 50; q.fillStyle = `rgb(${l},${l},${l})`; q.fillRect(k * 64 + (row % 2 ? 32 : 0) + 2, row * 256 / 12 + 2, 60, 256 / 12 - 4); }
+    } else if (style === 'tiles') {
+      q.fillStyle = '#9d9d9a'; q.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const l = (i + j) % 2 ? 214 : 242; q.fillStyle = `rgb(${l},${l},${l - 2})`; q.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); }
+    } else {                                    // concrete and plaster
+      const base = style === 'plaster' ? 238 : 205, amp = style === 'plaster' ? 7 : 16, img = q.createImageData(256, 256);
+      for (let i = 0; i < 65536; i++) { const v = base + (r() - 0.5) * amp * 2; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+      q.putImageData(img, 0, 0);
+      if (style === 'concrete') { q.fillStyle = 'rgba(0,0,0,0.2)'; q.fillRect(0, 0, 256, 2); q.fillRect(0, 0, 2, 256); }
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return texCache[style] = t;
+}
+function makeSurface(style, color, image, scale, rx, ry) {
+  const hex = typeof color === 'number' ? color : parseInt(String(color || '#cccccc').replace('#', ''), 16);
+  const m = new THREE.MeshLambertMaterial({color: hex}); m.userData.scale = scale;
+  if (style === 'image' && image) {
+    m.color.setHex(0xffffff); m.userData.textured = true;
+    new THREE.TextureLoader().load(U(image), t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); m.map = t; m.needsUpdate = true; },
+      undefined, () => { m.color.setHex(hex); console.warn('Could not load ' + image + ', using a plain colour instead.'); });
+  } else if (style && style !== 'plain' && style !== 'image') {
+    const t = styleTexture(style).clone(); t.needsUpdate = true; t.repeat.set(rx, ry); m.map = t; m.userData.textured = true;
+  }
+  return m;
+}
+function worldUV(m, scale) {                    // pattern follows world position, so it runs on across wall pieces
+  const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, o = m.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + o.x, y = p.getY(i) + o.y, z = p.getZ(i) + o.z, nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+    let u, v = y;
+    if (Math.abs(ny) > 0.5) { u = x; v = z; } else if (Math.abs(nz) > 0.5) u = nz > 0 ? x : -x; else u = nx > 0 ? -z : z;
+    uv.setXY(i, u / scale, v / scale);
+  }
+  uv.needsUpdate = true;
+}
+
 scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 ROOMS.forEach((room, ri) => {
   visTarget = room._vis = [];
   const H = room.h || 4.2;
-  const t = floorTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(room.w / 2, room.d / 2);
-  const f = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.d), new THREE.MeshLambertMaterial({map: t}));
+  const fs = room.floor || 'wood', fsc = room.floorScale || DEFSCALE[fs] || 2, ws = room.wall || 'plain';
+  room._wallMat = makeSurface(ws, room.color, room.wallImage, room.wallScale || DEFSCALE[ws] || 2, 1, 1);
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.d), makeSurface(fs, room.floorColor || (fs === 'plain' ? '#c8c4bc' : '#ffffff'), room.floorImage, fsc, room.w / fsc, room.d / fsc));
   f.rotation.x = -Math.PI / 2; f.position.set(room.x, 0, room.z); scene.add(f); room._vis.push(f);
   box(room.w, 0.2, room.d, 0xf7f7f7, room.x, H + 0.1, room.z);
   ['back', 'front', 'left', 'right'].forEach(side => buildWall(room, side));
@@ -219,9 +285,9 @@ function addWallWork(a, i) {
       pic.material.map = vt; pic.material.needsUpdate = true;
     });
     v.addEventListener('error', () => console.warn('Could not load ' + a.video + ', showing a placeholder instead.'));
-    v.src = a.video; videos.push({a, v, x, z});
+    v.src = U(a.video); videos.push({a, v, x, z});
   } else if (a.img) {
-    new THREE.TextureLoader().load(a.img, tex => {
+    new THREE.TextureLoader().load(U(a.img), tex => {
       refit(...dims(a, tex.image.width / tex.image.height));
       tex.anisotropy = maxAniso; pic.material.map = tex; pic.material.needsUpdate = true;
     }, undefined, () => console.warn('Could not load ' + a.img + ', showing a placeholder instead.'));
@@ -241,7 +307,7 @@ function addSculpture(a) {
     m.scale.setScalar(k); m.position.y = 0.45 * k; holder.add(m); finish(m);
   }
   if (a.model && gltfLoader) {
-    gltfLoader.load(a.model, gltf => {
+    gltfLoader.load(U(a.model), gltf => {
       const model = gltf.scene, bb = new THREE.Box3().setFromObject(model), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
       const k = Math.min((a.size || 1.2) / sz.y, 1.6 / Math.max(sz.x, sz.z));
       model.scale.setScalar(k); model.position.set(-c.x * k, -bb.min.y * k, -c.z * k);
@@ -286,7 +352,7 @@ ROOMS.forEach(wallText);
 // ---- Rooms made in Blender: a model replaces the plain walls and floor (walls, doors and paintings stay as in ROOMS) ----
 ROOMS.forEach(room => {
   if (!room.model || !gltfLoader) return;
-  gltfLoader.load(room.model, gltf => {
+  gltfLoader.load(U(room.model), gltf => {
     const m = gltf.scene; m.position.set(room.x, 0, room.z);
     m.traverse(o => {
       if (!o.isMesh) return;
@@ -413,18 +479,23 @@ let AC = null, master = null, musicOn = true;
 const speakers = [];
 const CHORDS = [[220, 277.18, 329.63], [196, 233.08, 293.66], [261.63, 329.63, 392], [174.61, 220, 261.63]];
 
-ROOMS.forEach((room, i) => {
-  if (room.music === false) return;
-  const sp = room.speaker || {};
-  const x = room.x + (sp.x !== undefined ? sp.x : room.w / 2 - 1.8), z = room.z + (sp.z !== undefined ? sp.z : -room.d / 2 + 1.5);
+function speakersOf(rm) {                       // a room has a list of speakers (older files had one speaker per room)
+  if (Array.isArray(rm.speakers)) return rm.speakers.map(sp => Object.assign({x: 0, z: 0}, sp));
+  if (rm.music === false) return [];
+  const p = rm.speaker || {};
+  return [{x: p.x !== undefined ? p.x : rm.w / 2 - 1.8, z: p.z !== undefined ? p.z : -rm.d / 2 + 1.5, music: rm.music, volume: rm.volume, range: rm.range}];
+}
+let spkCount = 0;
+ROOMS.forEach(rm => speakersOf(rm).forEach(sp => {
+  const i = spkCount++, x = rm.x + sp.x, z = rm.z + sp.z;
   const sg = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.3, 0.4), mat(0x1f2023)); body.position.y = 0.65; sg.add(body);
   const woofer = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshBasicMaterial({color: 0x55575c})); woofer.position.set(0, 0.45, 0.205); sg.add(woofer);
   const tweeter = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), new THREE.MeshBasicMaterial({color: 0x55575c})); tweeter.position.set(0, 1.0, 0.205); sg.add(tweeter);
-  sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(room.x - x, room.z - z); scene.add(sg);
+  sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(rm.x - x, rm.z - z); scene.add(sg);
   solid(x - 0.25, x + 0.25, z - 0.25, z + 0.25);
-  speakers.push({room, x, z, i, out: null, pan: null, el: null, started: false});
-});
+  speakers.push({room: sp, x, z, i, out: null, pan: null, el: null, started: false});
+}));
 
 function pad(s) {                              // soft generated test sound (a slow chord)
   const f = CHORDS[s.i % CHORDS.length].concat(CHORDS[s.i % CHORDS.length][0] / 2);
@@ -436,8 +507,8 @@ function pad(s) {                              // soft generated test sound (a s
   });
 }
 function playlist(s, tracks) {                 // plays the room's files one after another, then starts again
-  const el = new Audio(); el.preload = 'none'; let n = 0; el.src = tracks[0];
-  el.addEventListener('ended', () => { n = (n + 1) % tracks.length; el.src = tracks[n]; el.play().catch(() => {}); });
+  const el = new Audio(); el.preload = 'none'; let n = 0; el.src = U(tracks[0]);
+  el.addEventListener('ended', () => { n = (n + 1) % tracks.length; el.src = U(tracks[n]); el.play().catch(() => {}); });
   AC.createMediaElementSource(el).connect(s.out); s.el = el;
 }
 function startAudio() {                        // must run after a click, so it starts from "Enter the gallery"

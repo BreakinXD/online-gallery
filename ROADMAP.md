@@ -14,9 +14,9 @@ The idea: a private editor where you build an exhibition (room sizes, walls, flo
 ## Phase B: the private editor (runs in the browser, free, no server needed yet)
 Rooms are rectangles joined by doorways. You edit on a top-down floor plan and test by walking in.
 - [x] B1. Editor skeleton: floor plan view, drag rooms with snapping, set a room's width, length and height, doorway list with warnings, a form for works, save and load `exhibition.json`, the gallery reads that file, preview of your draft
-- [ ] B2. Walls and floors: place doorways by clicking on a wall, join rooms automatically, wall and floor designs (presets, or your own image)
+- [x] B2. Walls and floors: doorway tool (click on a wall), rooms join automatically, wall and floor styles (presets, or your own image)
 - [ ] B3. Place works: drag paintings, photos, videos and sculptures onto walls or the floor, upload files from the editor, images are resized automatically
-- [ ] B4. (speaker position, loudness and playlists are done) Plinths, light fixtures, wall texts and the suggested path
+- [ ] B4. (several speakers per room with position, loudness and playlists are done) Plinths, light fixtures, wall texts and the suggested path
 - [ ] B5. "Walk in" preview button, and a weight meter that warns when the exhibition is too heavy for weak computers
 
 ## Phase C: fast on weak computers

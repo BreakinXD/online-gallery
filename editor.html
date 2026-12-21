@@ -13,6 +13,9 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 #cv{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #cv.dragging{cursor:grabbing}
 #fit{position:absolute;left:12px;top:12px}
+#tools{position:absolute;left:140px;top:12px;display:flex;gap:6px}
+button.on{background:#1d1d1f;color:#fff}
+#cv.door{cursor:crosshair}
 #help{position:absolute;left:12px;bottom:12px;font-size:12px;color:#5b5b60;background:rgba(255,255,255,.8);padding:4px 8px;pointer-events:none}
 #side{width:360px;flex:none;overflow:auto;background:#fff;border-left:1px solid #d6d6d2;padding:16px 18px 48px}
 h1{font:400 24px/1.2 "Iowan Old Style",Palatino,Georgia,serif;margin:0 0 12px}
@@ -48,6 +51,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   <div id="plan">
     <canvas id="cv" aria-label="Floor plan"></canvas>
     <button id="fit">Fit to window</button>
+    <div id="tools"><button id="toolSel" class="on">Select and move</button><button id="toolDoor">Doorway tool</button></div>
     <div id="help">Drag a room to move it. Drag the background to pan. Scroll to zoom.</div>
   </div>
   <div id="side">
@@ -87,7 +91,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const WALLS = ['back', 'front', 'left', 'right'], DW = 2.4, WT = 0.2;
-let data = null, selRoom = null, selWork = null, drag = null, view = {x: 0, z: 0, s: 20};
+let data = null, selRoom = null, selWork = null, selSpk = null, drag = null, tool = 'select', hover = null, view = {x: 0, z: 0, s: 20};
 const cv = $('cv'), g = cv.getContext('2d');
 
 // ---- Data -------------------------------------------------------------------------------
@@ -97,6 +101,8 @@ function normalize(d) {
   d.rooms.forEach(r => {
     if (typeof r.color === 'number') r.color = '#' + r.color.toString(16).padStart(6, '0');
     r.color = r.color || '#eceef0'; r.h = r.h || 4.2; r.doors = r.doors || [];
+    if (!Array.isArray(r.speakers)) { const p = r.speaker || {}; r.speakers = r.music === false ? [] : [{x: p.x !== undefined ? p.x : r.w / 2 - 1.8, z: p.z !== undefined ? p.z : -r.d / 2 + 1.5, music: r.music, volume: r.volume, range: r.range}]; }
+    delete r.music; delete r.speaker; delete r.volume; delete r.range;
   });
   d.art = d.art || [];
   return d;
@@ -132,10 +138,7 @@ function doorStatus(r, d) {
   return ok ? '' : 'The room behind (' + other.name + ') has no matching doorway.';
 }
 const overlaps = r => data.rooms.some(o => o !== r && Math.abs(o.x - r.x) < (o.w + r.w) / 2 - 0.05 && Math.abs(o.z - r.z) < (o.d + r.d) / 2 - 0.05);
-function spkPos(r) {
-  if (r.music === false) return null; const sp = r.speaker || {};
-  return [r.x + (sp.x !== undefined ? sp.x : r.w / 2 - 1.8), r.z + (sp.z !== undefined ? sp.z : -r.d / 2 + 1.5)];
-}
+const spkWorld = (r, sp) => [r.x + sp.x, r.z + sp.z];
 function snap(r, nx, nz) {
   nx = Math.round(nx * 2) / 2; nz = Math.round(nz * 2) / 2;
   const T = 0.4; let bx = null, bz = null;
@@ -174,10 +177,9 @@ function draw() {
     g.lineWidth = r === selRoom ? 4 : 2; g.strokeStyle = overlaps(r) ? '#d6322a' : r === selRoom ? '#2a6fdb' : '#1d1d1f'; g.strokeRect(x, y, w, h);
     g.fillStyle = '#1d1d1f'; g.font = 'bold 13px system-ui,sans-serif'; g.fillText(r.name, x + 8, y + 20);
     g.fillStyle = '#5b5b60'; g.font = '12px system-ui,sans-serif'; g.fillText(r.w + ' x ' + r.d + ' x ' + r.h + ' m', x + 8, y + 36);
-    const spk = spkPos(r); if (spk) { g.fillStyle = r === selRoom ? '#2a6fdb' : '#6b6b70'; g.fillRect(sx(spk[0]) - 4, sz(spk[1]) - 5, 8, 10); }
+    r.speakers.forEach(sp => { const q = spkWorld(r, sp); g.fillStyle = sp === selSpk ? '#2a6fdb' : '#6b6b70'; g.fillRect(sx(q[0]) - 4, sz(q[1]) - 5, 8, 10); });
   });
-  const sk = selRoom && spkPos(selRoom);
-  if (sk) { g.save(); g.setLineDash([6, 5]); g.strokeStyle = '#2a6fdb'; g.lineWidth = 1.5; g.beginPath(); g.arc(sx(sk[0]), sz(sk[1]), (selRoom.range || 14) * view.s, 0, 7); g.stroke(); g.restore(); }
+  if (selSpk && selRoom && selRoom.speakers.includes(selSpk)) { const q = spkWorld(selRoom, selSpk); g.save(); g.setLineDash([6, 5]); g.strokeStyle = '#2a6fdb'; g.lineWidth = 1.5; g.beginPath(); g.arc(sx(q[0]), sz(q[1]), (selSpk.range || 14) * view.s, 0, 7); g.stroke(); g.restore(); }
   data.rooms.forEach(r => r.doors.forEach(d => {
     const [px, pz] = doorWorld(r, d), horiz = d.wall === 'back' || d.wall === 'front', a = DW / 2 * view.s;
     g.strokeStyle = doorStatus(r, d) ? '#d6322a' : '#f6f6f4'; g.lineWidth = 6; g.beginPath();
@@ -192,6 +194,12 @@ function draw() {
     g.fill();
     if (a === selWork) { g.strokeStyle = '#2a6fdb'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 10, 0, 7); g.stroke(); }
   });
+  if (tool === 'door' && hover) {
+    const q = doorWorld(hover.r, {wall: hover.wall, at: hover.at}), horiz = hover.wall === 'back' || hover.wall === 'front', a = DW / 2 * view.s;
+    g.strokeStyle = '#2a6fdb'; g.lineWidth = 6; g.beginPath();
+    if (horiz) { g.moveTo(sx(q[0]) - a, sz(q[1])); g.lineTo(sx(q[0]) + a, sz(q[1])); } else { g.moveTo(sx(q[0]), sz(q[1]) - a); g.lineTo(sx(q[0]), sz(q[1]) + a); }
+    g.stroke();
+  }
   g.strokeStyle = '#1d1d1f'; g.lineWidth = 2; g.beginPath(); g.moveTo(16, H - 40); g.lineTo(16 + 5 * view.s, H - 40); g.stroke();
   g.fillStyle = '#1d1d1f'; g.font = '12px system-ui,sans-serif'; g.fillText('5 m', 16, H - 46);
 }
@@ -202,8 +210,9 @@ const wx = px => (px - cv.clientWidth / 2) / view.s + view.x, wz = py => (py - c
 cv.addEventListener('pointerdown', e => {
   const [px, py] = pos(e), x = wx(px), z = wz(py);
   cv.setPointerCapture(e.pointerId);
-  const spR = data.rooms.find(r => { const p = spkPos(r); return p && Math.abs((p[0] - x) * view.s) < 9 && Math.abs((p[1] - z) * view.s) < 11; });
-  if (spR) { if (selRoom !== spR) { selRoom = spR; panelRoom(); } drag = {type: 'speaker', r: spR}; draw(); return; }
+  if (tool === 'door') { doorClick(x, z); return; }
+  let spHit = null; data.rooms.forEach(r => r.speakers.forEach(sp => { const q = spkWorld(r, sp); if (Math.abs((q[0] - x) * view.s) < 9 && Math.abs((q[1] - z) * view.s) < 11) spHit = {r, sp}; }));
+  if (spHit) { selRoom = spHit.r; selSpk = spHit.sp; panelRoom(); drag = {type: 'speaker', r: spHit.r, sp: spHit.sp}; draw(); return; }
   const w = data.art.find(a => { const p = workPos(a); return p && Math.hypot((p[0] - x) * view.s, (p[1] - z) * view.s) < 10; });
   if (w) { selWork = w; panelWork(); draw(); drag = {type: 'none'}; return; }
   const r = [...data.rooms].reverse().find(r => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2);
@@ -211,9 +220,10 @@ cv.addEventListener('pointerdown', e => {
   else { drag = {type: 'pan', px, py}; cv.classList.add('dragging'); }
 });
 cv.addEventListener('pointermove', e => {
-  if (!drag) return; const [px, py] = pos(e);
+  if (!drag) { if (tool === 'door') { const [hx, hy] = pos(e); hover = wallHit(wx(hx), wz(hy)); draw(); } return; }
+  const [px, py] = pos(e);
   if (drag.type === 'speaker') {
-    const r = drag.r; r.speaker = {x: num(Math.round((wx(px) - r.x) * 4) / 4, -(r.w / 2 - 0.5), r.w / 2 - 0.5), z: num(Math.round((wz(py) - r.z) * 4) / 4, -(r.d / 2 - 0.5), r.d / 2 - 0.5)};
+    const r = drag.r, sp = drag.sp; sp.x = num(Math.round((wx(px) - r.x) * 4) / 4, -(r.w / 2 - 0.5), r.w / 2 - 0.5); sp.z = num(Math.round((wz(py) - r.z) * 4) / 4, -(r.d / 2 - 0.5), r.d / 2 - 0.5);
     touch(); syncSpeaker();
   } else if (drag.type === 'room') {
     const [nx, nz] = snap(drag.r, wx(px) - drag.dx, wz(py) - drag.dz); drag.r.x = nx; drag.r.z = nz; touch(); syncRoomPos(); refreshWarn();
@@ -243,7 +253,7 @@ $('exPath').oninput = e => { data.exhibition.path = e.target.value.split(',').ma
 // ---- Side panel: rooms ----------------------------------------------------------------------------------
 const num = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function refreshWarn() { const r = selRoom; if (!r) return; if ($('ovl')) $('ovl').textContent = overlaps(r) ? 'This room overlaps another room. Drag it so the walls only touch, otherwise walls can flicker.' : ''; document.querySelectorAll('#doors .warn').forEach((w, k) => { if (r.doors[k]) w.textContent = doorStatus(r, r.doors[k]); }); }
-function syncSpeaker() { const r = selRoom, p = r && spkPos(r); if (!p || !$('spx')) return; $('spx').value = +(p[0] - r.x).toFixed(2); $('spz').value = +(p[1] - r.z).toFixed(2); }
+function syncSpeaker() { const r = selRoom; if (!r) return; r.speakers.forEach((sp, i) => { if ($('sx' + i)) $('sx' + i).value = sp.x; if ($('sz' + i)) $('sz' + i).value = sp.z; }); }
 function syncRoomPos() { if (!selRoom || !$('rx')) return; $('rx').value = selRoom.x; $('rz').value = selRoom.z; }
 function panelRoom() {
   const r = selRoom, box = $('roomBox');
@@ -258,19 +268,23 @@ function panelRoom() {
     <label>Centre z (m) <input id="rz" type="number" step="0.5" value="${r.z}"></label></div>
     <div class="hint">After changing a size, drag the room so its wall touches the next room again.</div>
     <div class="warn" id="ovl"></div>
-    <h4>Speaker and music</h4>
-    <label class="chk"><input id="spOn" type="checkbox" ${r.music !== false ? 'checked' : ''}>This room has a speaker</label>
-    <div id="spBox" ${r.music === false ? 'hidden' : ''}>
-      <label>Playlist: one file per line, for example music/song.mp3. Leave empty for a soft test sound. <textarea id="spList">${esc((Array.isArray(r.music) ? r.music : r.music ? [r.music] : []).join('\n'))}</textarea></label>
-      <div class="two"><label>Speaker x (m) <input id="spx" type="number" step="0.25"></label><label>Speaker z (m) <input id="spz" type="number" step="0.25"></label></div>
-      <label>Loudness: <b id="volTxt">${Math.round((r.volume !== undefined ? r.volume : 1) * 100)}%</b> <input id="spVol" type="range" min="0" max="200" step="5" value="${Math.round((r.volume !== undefined ? r.volume : 1) * 100)}"></label>
-      <label>How far the sound carries (m) <input id="spRange" type="number" min="3" max="60" step="1" value="${r.range || 14}"></label>
-      <div class="hint">You can also drag the speaker on the plan. The dashed circle shows how far the sound carries. Position is in metres from the middle of the room.</div>
-    </div>
+    <h4>Walls</h4>
+    <label>Style <select id="wallStyle">${opts(WALLSTYLES, r.wall || 'plain')}</select></label>
+    <div class="hint">With a pattern or an image, the wall colour above tints it. Use white for no tint.</div>
+    <div ${r.wall === 'image' ? '' : 'hidden'}><label>Image file (for example art/wall.jpg) <input id="wallImage" value="${esc(r.wallImage || '')}"></label></div>
+    <label>Tile size (m) <input id="wallScale" type="number" min="0.2" max="20" step="0.1" value="${r.wallScale || ''}" placeholder="automatic"></label>
+    <h4>Floor</h4>
+    <div class="two"><label>Style <select id="floorStyle">${opts(FLOORSTYLES, r.floor || 'wood')}</select></label>
+    <label>Colour or tint <input id="floorCol" type="color" value="${esc(r.floorColor || ((r.floor === 'plain') ? '#c8c4bc' : '#ffffff'))}"></label></div>
+    <div ${r.floor === 'image' ? '' : 'hidden'}><label>Image file (for example art/floor.jpg) <input id="floorImage" value="${esc(r.floorImage || '')}"></label></div>
+    <label>Tile size (m) <input id="floorScale" type="number" min="0.2" max="20" step="0.1" value="${r.floorScale || ''}" placeholder="automatic"></label>
+    <h4>Speakers (${r.speakers.length})</h4>
+    <div id="spkBox"></div>
+    <div class="bar" style="margin-top:8px"><button id="addSpk">Add speaker</button></div>
     <h4>Doorways</h4>
-    <div class="hint">Walls: back is the top of the plan, front the bottom. Position is metres from the middle of the wall. Both rooms need a doorway at the same spot.</div>
+    <div class="hint">Easiest: use the Doorway tool above the plan and click on a wall. Walls: back is the top of the plan, front the bottom. Position is metres from the middle of the wall. Both rooms need a doorway at the same spot.</div>
     <div id="doors"></div>
-    <div class="bar" style="margin-top:10px"><button id="addDoor">Add doorway</button><button id="delRoom" class="danger">Delete room</button></div>
+    <div class="bar" style="margin-top:10px"><button id="addDoor">Add doorway</button><button id="connect">Connect touching rooms</button><button id="delRoom" class="danger">Delete room</button></div>
     ${r.model ? '<p class="hint">This room uses a Blender model (' + esc(r.model) + '). Changing its size will not change the model. <button id="rmModel">Use the plain room</button></p>' : ''}`;
   const set = (id, key, lo, hi) => $(id).oninput = e => { const v = parseFloat(e.target.value); if (isNaN(v)) return; r[key] = lo === undefined ? v : num(v, lo, hi); panelExhibition(); touch(); refreshWarn(); };
   $('rname').oninput = e => { r.name = e.target.value; touch(); };
@@ -278,16 +292,113 @@ function panelRoom() {
   $('rcol').oninput = e => { r.color = e.target.value; touch(); };
   $('addDoor').onclick = () => { r.doors.push({wall: 'right', at: 0}); drawDoorRows(); touch(); };
   $('delRoom').onclick = delRoom;
-  syncSpeaker(); refreshWarn();
-  $('spOn').onchange = e => { if (e.target.checked) { const l = $('spList').value.split('\n').map(t => t.trim()).filter(Boolean); if (l.length) r.music = l; else delete r.music; } else r.music = false; panelRoom(); touch(); };
-  $('spList').oninput = e => { const l = e.target.value.split('\n').map(t => t.trim()).filter(Boolean); if (l.length) r.music = l; else delete r.music; touch(); };
-  const spXZ = () => { const x = parseFloat($('spx').value), z = parseFloat($('spz').value); if (!isNaN(x) && !isNaN(z)) { r.speaker = {x, z}; touch(); } };
-  $('spx').oninput = spXZ; $('spz').oninput = spXZ;
-  $('spVol').oninput = e => { const v = +e.target.value; $('volTxt').textContent = v + '%'; if (v === 100) delete r.volume; else r.volume = v / 100; touch(); };
-  $('spRange').oninput = e => { const v = parseFloat(e.target.value); if (isNaN(v)) return; if (v === 14) delete r.range; else r.range = num(v, 3, 60); touch(); };
+  refreshWarn(); drawSpeakers();
+  $('connect').onclick = () => { const n = connectRoom(r); drawDoorRows(); touch(); setStatus(n ? 'Added ' + n + ' doorway(s).' : 'No new doorways were needed.'); };
+  $('wallStyle').onchange = ev => { if (ev.target.value === 'plain') delete r.wall; else r.wall = ev.target.value; panelRoom(); touch(); };
+  $('wallImage').oninput = ev => { r.wallImage = ev.target.value; touch(); };
+  $('wallScale').oninput = ev => { const v = parseFloat(ev.target.value); if (isNaN(v)) delete r.wallScale; else r.wallScale = v; touch(); };
+  $('floorStyle').onchange = ev => { if (ev.target.value === 'wood') delete r.floor; else r.floor = ev.target.value; delete r.floorColor; panelRoom(); touch(); };
+  $('floorCol').oninput = ev => { r.floorColor = ev.target.value; touch(); };
+  $('floorImage').oninput = ev => { r.floorImage = ev.target.value; touch(); };
+  $('floorScale').oninput = ev => { const v = parseFloat(ev.target.value); if (isNaN(v)) delete r.floorScale; else r.floorScale = v; touch(); };
+  $('addSpk').onclick = () => {
+    const w = r.w / 2 - 1.8, d = r.d / 2 - 1.5, c = [[w, -d], [-w, -d], [w, d], [-w, d], [0, -d], [0, d]][r.speakers.length % 6], sp = {x: c[0], z: c[1]};
+    r.speakers.push(sp); selSpk = sp; panelRoom(); touch();
+  };
   if ($('rmModel')) $('rmModel').onclick = () => { delete r.model; panelRoom(); touch(); };
   drawDoorRows();
 }
+const WALLSTYLES = [['plain', 'Plain paint'], ['plaster', 'Plaster'], ['brick', 'Brick'], ['concrete', 'Concrete'], ['image', 'Own image']];
+const FLOORSTYLES = [['wood', 'Wood'], ['concrete', 'Concrete'], ['tiles', 'Tiles'], ['plain', 'Plain colour'], ['image', 'Own image']];
+const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`).join('');
+
+function drawSpeakers() {
+  const r = selRoom, box = $('spkBox');
+  box.innerHTML = r.speakers.map((sp, i) => `<details ${sp === selSpk ? 'open' : ''}><summary>Speaker ${i + 1}</summary>
+    <label>Playlist: one file per line, for example music/song.mp3. Leave empty for a soft test sound. <textarea data-f="list">${esc((Array.isArray(sp.music) ? sp.music : sp.music ? [sp.music] : []).join('\n'))}</textarea></label>
+    <div class="two"><label>x (m) <input id="sx${i}" data-f="x" type="number" step="0.25" value="${sp.x}"></label><label>z (m) <input id="sz${i}" data-f="z" type="number" step="0.25" value="${sp.z}"></label></div>
+    <label>Loudness: <b>${Math.round((sp.volume !== undefined ? sp.volume : 1) * 100)}%</b> <input data-f="vol" type="range" min="0" max="200" step="5" value="${Math.round((sp.volume !== undefined ? sp.volume : 1) * 100)}"></label>
+    <label>How far the sound carries (m) <input data-f="range" type="number" min="3" max="60" step="1" value="${sp.range || 14}"></label>
+    <div class="bar" style="margin-top:8px"><button data-rm="${i}" class="danger">Remove speaker</button></div></details>`).join('') || '<p class="hint">No speakers: this room is silent.</p>';
+  box.querySelectorAll('details').forEach((dt, i) => {
+    const sp = r.speakers[i];
+    dt.querySelector('summary').onclick = () => { selSpk = sp; draw(); };
+    dt.querySelectorAll('[data-f]').forEach(inp => inp.oninput = () => {
+      selSpk = sp; const f = inp.dataset.f, v = inp.value;
+      if (f === 'list') { const l = v.split('\n').map(t => t.trim()).filter(Boolean); if (l.length) sp.music = l; else delete sp.music; }
+      else if (f === 'vol') { const n = +v; inp.parentElement.querySelector('b').textContent = n + '%'; if (n === 100) delete sp.volume; else sp.volume = n / 100; }
+      else { const n = parseFloat(v); if (isNaN(n)) return; if (f === 'range') { if (n === 14) delete sp.range; else sp.range = num(n, 3, 60); } else sp[f] = n; }
+      touch();
+    });
+  });
+  box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { r.speakers.splice(+b.dataset.rm, 1); selSpk = null; panelRoom(); touch(); });
+}
+
+// ---- Doorway tool and automatic joining of rooms ----
+function wallHit(x, z) {
+  let best = null; const tol = 12 / view.s;
+  data.rooms.forEach(r => {
+    const hw = r.w / 2, hd = r.d / 2;
+    [['back', Math.abs(z - (r.z - hd)), Math.abs(x - r.x) <= hw, x - r.x, r.w], ['front', Math.abs(z - (r.z + hd)), Math.abs(x - r.x) <= hw, x - r.x, r.w],
+     ['left', Math.abs(x - (r.x - hw)), Math.abs(z - r.z) <= hd, z - r.z, r.d], ['right', Math.abs(x - (r.x + hw)), Math.abs(z - r.z) <= hd, z - r.z, r.d]].forEach(([wall, dist, inside, at, len]) => {
+      if (dist < tol && inside && (!best || dist < best.dist)) { const lim = len / 2 - DW / 2 - 0.3; best = {r, wall, dist, len, at: Math.max(-lim, Math.min(lim, Math.round(at * 2) / 2))}; }
+    });
+  });
+  return best;
+}
+function otherSide(r, d) {                      // the room behind a doorway, and where the matching doorway belongs
+  const [px, pz] = doorWorld(r, d), T = 0.15;
+  for (const o of data.rooms) {
+    if (o === r) continue; const hw = o.w / 2, hd = o.d / 2;
+    if (Math.abs(px - o.x) > hw + T || Math.abs(pz - o.z) > hd + T) continue;
+    if (Math.abs(px - (o.x - hw)) < T && Math.abs(pz - o.z) <= hd) return {o, wall: 'left', at: pz - o.z};
+    if (Math.abs(px - (o.x + hw)) < T && Math.abs(pz - o.z) <= hd) return {o, wall: 'right', at: pz - o.z};
+    if (Math.abs(pz - (o.z - hd)) < T && Math.abs(px - o.x) <= hw) return {o, wall: 'back', at: px - o.x};
+    if (Math.abs(pz - (o.z + hd)) < T && Math.abs(px - o.x) <= hw) return {o, wall: 'front', at: px - o.x};
+  }
+  return null;
+}
+function doorClick(x, z) {
+  const h = wallHit(x, z); if (!h) return; let msg = '';
+  const ex = h.r.doors.find(d => d.wall === h.wall && Math.abs(d.at - h.at) < DW / 2);
+  if (ex) {
+    const s = otherSide(h.r, ex); h.r.doors.splice(h.r.doors.indexOf(ex), 1);
+    if (s) s.o.doors = s.o.doors.filter(dd => !(dd.wall === s.wall && Math.abs(dd.at - s.at) < 0.3));
+    msg = 'Doorway removed.';
+  } else {
+    const d = {wall: h.wall, at: h.at}; h.r.doors.push(d); const s = otherSide(h.r, d);
+    if (s && !s.o.doors.some(dd => dd.wall === s.wall && Math.abs(dd.at - s.at) < 0.3)) s.o.doors.push({wall: s.wall, at: Math.round(s.at * 4) / 4});
+    msg = s ? 'Doorway added, and a matching one in ' + s.o.name + '.' : 'Doorway added. There is no room behind it yet.';
+  }
+  selRoom = h.r; panelRoom(); touch(); setStatus(msg);
+}
+function connectRoom(r) {                       // add matching doorways wherever this room touches another room
+  let n = 0;
+  data.rooms.forEach(o => {
+    if (o === r) return;
+    [['right', 'left', r.x + r.w / 2, o.x - o.w / 2, 'z'], ['left', 'right', r.x - r.w / 2, o.x + o.w / 2, 'z'],
+     ['front', 'back', r.z + r.d / 2, o.z - o.d / 2, 'x'], ['back', 'front', r.z - r.d / 2, o.z + o.d / 2, 'x']].forEach(([wr, wo, er, eo, ax]) => {
+      if (Math.abs(er - eo) > 0.05) return;
+      const b = rm => ax === 'z' ? rm.z : rm.x, half = rm => ax === 'z' ? rm.d / 2 : rm.w / 2;
+      const lo = Math.max(b(r) - half(r), b(o) - half(o)), hi = Math.min(b(r) + half(r), b(o) + half(o));
+      if (hi - lo < DW + 1) return;
+      const inR = r.doors.find(d => d.wall === wr && d.at + b(r) >= lo - 0.1 && d.at + b(r) <= hi + 0.1);
+      const inO = o.doors.find(d => d.wall === wo && d.at + b(o) >= lo - 0.1 && d.at + b(o) <= hi + 0.1);
+      if (inR && inO) return;
+      const mid = inR ? inR.at + b(r) : inO ? inO.at + b(o) : Math.round((lo + hi) / 2 * 4) / 4;
+      if (!inR) { r.doors.push({wall: wr, at: mid - b(r)}); n++; }
+      if (!inO) { o.doors.push({wall: wo, at: mid - b(o)}); n++; }
+    });
+  });
+  return n;
+}
+function setTool(t) {
+  tool = t; hover = null; $('toolSel').classList.toggle('on', t === 'select'); $('toolDoor').classList.toggle('on', t === 'door'); cv.classList.toggle('door', t === 'door');
+  $('help').textContent = t === 'door' ? 'Click on a wall to add a doorway (the room next door gets one too). Click a doorway to remove it.' : 'Drag a room or a speaker to move it. Drag the background to pan. Scroll to zoom.';
+  draw();
+}
+$('toolSel').onclick = () => setTool('select'); $('toolDoor').onclick = () => setTool('door');
+
 function drawDoorRows() {
   const r = selRoom, box = $('doors');
   box.innerHTML = r.doors.map((d, i) => `<div class="door"><select data-i="${i}" data-f="wall">${WALLS.map(w => `<option value="${w}" ${w === d.wall ? 'selected' : ''}>${w}</option>`).join('')}</select>
@@ -303,8 +414,9 @@ function drawDoorRows() {
 function newId(base) { let i = 1, id; do { id = base + (i > 1 ? '-' + i : ''); i++; } while (data.rooms.some(r => r.id === id)); return id; }
 $('addRoom').onclick = () => {
   const right = Math.max(...data.rooms.map(r => r.x + r.w / 2)), n = data.rooms.length + 1;
-  const r = {id: newId('room'), name: 'Room ' + n, x: right + 7, z: 0, w: 14, d: 14, h: 4.2, color: '#e9eaec', doors: []};
-  data.rooms.push(r); selRoom = r; panelRoom(); panelExhibition(); panelWork(); touch();
+  const r = {id: newId('room'), name: 'Room ' + n, x: right + 7, z: 0, w: 14, d: 14, h: 4.2, color: '#e9eaec', doors: [], speakers: []};
+  data.rooms.push(r); const nd = connectRoom(r); selRoom = r; panelRoom(); panelExhibition(); panelWork(); touch();
+  setStatus(nd ? 'Room added, with ' + nd + ' doorway(s) to the room next to it. Use Add speaker for sound.' : 'Room added.');
 };
 function delRoom() {
   if (data.rooms.length < 2) { setStatus('You need at least one room.'); return; }
