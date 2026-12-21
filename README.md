@@ -11,6 +11,9 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `GLTFLoader.js`: loads 3D models
 - `ROADMAP.md`: the plan
 
+https://breakinxd.github.io/online-gallery/
+https://breakinxd.github.io/online-gallery/editor.html
+
 ## Controls
 
 - W A S D: walk (Shift to walk faster). Mouse: look around. Touch screens: drag to look, use the buttons to walk.
