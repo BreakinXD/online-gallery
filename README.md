@@ -9,6 +9,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `exhibition.json`: your exhibition (rooms, works, texts). The editor writes this file.
 - `art`, `music`, `video`, `models`: your image, sound, video and 3D files
 - `GLTFLoader.js`: loads 3D models
+- `net.js`: lets visitors see each other (loaded only when someone enters)
 - `ROADMAP.md`: the plan
 
 ## Controls
@@ -38,11 +39,24 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - **Walk in here:** opens the preview inside the selected room, instead of at the start.
 - **Check weight:** estimates how much a visitor has to download at the start, lists your largest files, and tells you what to shrink. The goal is under 15 MB, so weak computers and slow connections stay fast.
 
+- **Sound through walls:** a slider in the Exhibition section. When a wall is between you and a speaker, the sound gets quieter and more muffled. Doorways let it through. 0% turns this off.
+- **Shrink heavy files:** makes images smaller (resized to 1600 pixels, saved as JPG) and shrinks the textures inside 3D models to 1024 pixels. A model went from 6.1 MB to 1.8 MB this way, and it needs far less graphics memory. Then download the zip and upload it.
+- **Limits:** files you add are checked. Videos, music and models over 25 MB are refused, because the GitHub website cannot upload them. Models over 20 MB are refused as too heavy. For videos, use a program like HandBrake (preset "Fast 720p30"), because a browser cannot compress video reliably.
+
+## Online visitors
+
+When visitors enter, they type a name. Everyone who is in the gallery at the same time appears to the others as a stick figure with their name above the head, and the top-left corner shows how many people are online. In the editor, the Exhibition section has a switch to turn this off.
+
+- It needs no server: visitors connect directly to each other (peer to peer) and find each other through free public trackers. `net.js` is the Trystero library (MIT licence) bundled into one file.
+- Up to 12 people are shown at once. Visitors pass on who they can see, so everyone sees everyone even when some connections fail.
+- Preview mode has its own separate room, so your private tests never show up in the public gallery.
+- Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), names are not checked or moderated yet, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
+
 ## Things you can set by hand in exhibition.json
 
 Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `lighting` (`panels` or `spots`), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
 
-Exhibition: `start` (the id of the first room). Works: `plinth` (sculpture, in metres), `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `index.html`.
+Exhibition: `online` (`false` turns other visitors off), `trackers` (a list of tracker addresses, only for advanced use), `start` (the id of the first room), `wallSound` (0 to 1, default 0.5). Works: `plinth` (sculpture, in metres), `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `index.html`.
 
 ## Tips
 

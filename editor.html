@@ -75,6 +75,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <label>Subtitle <input id="exSub"></label>
       <label>Entrance text (separate paragraphs with a blank line) <textarea id="exIntro"></textarea></label>
       <label>Visitors start in <select id="exStart"></select></label>
+      <label class="chk"><input id="exOnline" type="checkbox" checked>Show other visitors (they appear as stick figures with their names)</label>
+      <div class="hint">Visitors connect directly to each other, with no server. It works on most networks, and up to 12 people at once.</div>
+      <label>Sound through walls: <b id="wsTxt">50%</b> blocked <input id="exWall" type="range" min="0" max="100" step="5" value="50"></label>
+      <div class="hint">0% means walls do not change the sound. Higher values make speakers in other rooms quieter and more muffled. Doorways let sound through.</div>
       <h4>Suggested path</h4>
       <div id="pathBox"></div>
       <div class="two" style="margin-top:6px"><select id="pathAdd" aria-label="Room to add"></select><button id="pathAddBtn">Add stop</button></div>
@@ -92,7 +96,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     </details>
 
     <details open><summary>Weight check</summary>
-      <div class="bar" style="margin-top:8px"><button id="weighBtn">Check weight</button></div>
+      <div class="bar" style="margin-top:8px"><button id="weighBtn">Check weight</button><button id="shrinkBtn">Shrink heavy files</button></div>
       <div id="weighOut" class="hint">Estimates how heavy your exhibition is for weak computers and slow connections.</div>
     </details>
 
@@ -288,6 +292,8 @@ addEventListener('resize', draw);
 function panelExhibition() {
   const ex = data.exhibition;
   $('exTitle').value = ex.title || ''; $('exSub').value = ex.subtitle || ''; $('exIntro').value = (ex.intro || []).join('\n\n');
+  $('exOnline').checked = ex.online !== false;
+  const ws = Math.round((ex.wallSound !== undefined ? ex.wallSound : 0.5) * 100); $('exWall').value = ws; $('wsTxt').textContent = ws + '%';
   const name = id => (data.rooms.find(r => r.id === id) || {name: id + ' (missing)'}).name, path = ex.path = ex.path || [];
   $('exStart').innerHTML = data.rooms.map(r => `<option value="${esc(r.id)}" ${r.id === (ex.start || data.rooms[0].id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
   $('pathAdd').innerHTML = data.rooms.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
@@ -301,6 +307,8 @@ function panelExhibition() {
 $('exTitle').oninput = e => { data.exhibition.title = e.target.value; touch(); };
 $('exSub').oninput = e => { data.exhibition.subtitle = e.target.value; touch(); };
 $('exIntro').oninput = e => { data.exhibition.intro = e.target.value.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean); touch(); };
+$('exWall').oninput = ev => { data.exhibition.wallSound = +ev.target.value / 100; $('wsTxt').textContent = ev.target.value + '%'; touch(); };
+$('exOnline').onchange = ev => { if (ev.target.checked) delete data.exhibition.online; else data.exhibition.online = false; touch(); };
 $('exStart').onchange = e => { data.exhibition.start = e.target.value; touch(); };
 $('pathAddBtn').onclick = () => { data.exhibition.path.push($('pathAdd').value); panelExhibition(); touch(); };
 
@@ -614,10 +622,15 @@ async function addFile(file) {
   if (file.type.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) {
     folder = 'art'; const r = await resizeImage(file); blob = r.blob; name = slug(file.name) + '.jpg'; note = r.w + ' x ' + r.h + ', ' + kb(blob.size);
   } else if (file.type.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) {
+    if (file.size > 25e6) throw new Error('This video is ' + kb(file.size) + '. The GitHub website cannot upload files over 25 MB, and big videos are slow for visitors. Compress it first (for example with HandBrake, preset "Fast 720p30"), then add it again.');
     folder = 'video'; note = file.size > 20e6 ? 'large video, ' + kb(file.size) + '. Under about 20 MB loads faster' : kb(file.size);
     if (ext === 'mov') note += '. MP4 (H.264) plays on every browser, MOV may not';
-  } else if (ext === 'glb') { folder = 'models'; note = file.size > 10e6 ? 'large model, ' + kb(file.size) + '. Under about 10 MB loads faster' : kb(file.size); }
-  else if (file.type.startsWith('audio/') || ['mp3', 'ogg', 'm4a', 'wav'].includes(ext)) { folder = 'music'; note = file.size > 8e6 ? 'large file, ' + kb(file.size) : kb(file.size); }
+  } else if (ext === 'glb') {
+    if (file.size > 20e6) throw new Error('This model is ' + kb(file.size) + ', which is too heavy for weak computers. Use a simpler model (under about 5 MB).');
+    folder = 'models'; const r = await shrinkGlb(file); blob = r.blob; note = r.changed ? 'textures shrunk, ' + kb(file.size) + ' to ' + kb(blob.size) : kb(file.size);
+    if (blob.size > 5e6) note += '. Over 5 MB loads slowly on weak computers';
+  }
+  else if (file.type.startsWith('audio/') || ['mp3', 'ogg', 'm4a', 'wav'].includes(ext)) { if (file.size > 25e6) throw new Error('This music file is ' + kb(file.size) + '. The GitHub website cannot upload files over 25 MB. Use a smaller MP3.'); folder = 'music'; note = file.size > 8e6 ? 'large file, ' + kb(file.size) : kb(file.size); }
   else throw new Error('This kind of file is not supported (use an image, MP4 video, .glb model or MP3).');
   const path = folder + '/' + name;
   try { await dbPut(path, {blob, size: blob.size, added: Date.now()}); } catch (e) { throw new Error('This browser cannot keep files (private window?).'); }
@@ -658,6 +671,69 @@ $('zipBtn').onclick = async () => {
 };
 $('clearFiles').onclick = async () => { if (!confirm('Clear this list? Only do this after you uploaded the files to GitHub, because Preview will no longer show them from this browser.')) return; await dbClear(); refreshFiles(); };
 
+// ---- Shrinking: images and the textures inside 3D models (a 4096 pixel texture needs about 64 MB of graphics memory) ----
+async function shrinkGlb(blob, maxPx = 1024) {
+  const buf = await blob.arrayBuffer(), dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x46546C67) return {blob, changed: false};
+  const jl = dv.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl)));
+  const binLen = dv.getUint32(20 + jl, true), bin = new Uint8Array(buf, 20 + jl + 8, binLen), repl = {};
+  for (const im of json.images || []) {
+    if (im.bufferView === undefined) continue;
+    const bv = json.bufferViews[im.bufferView], o = bv.byteOffset || 0, bmp = await createImageBitmap(new Blob([bin.slice(o, o + bv.byteLength)], {type: im.mimeType}));
+    if (Math.max(bmp.width, bmp.height) <= maxPx) continue;
+    const k = maxPx / Math.max(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const keepPng = im.mimeType === 'image/png', out = await new Promise(r => c.toBlob(r, keepPng ? 'image/png' : 'image/jpeg', 0.85));
+    repl[im.bufferView] = new Uint8Array(await out.arrayBuffer()); im.mimeType = keepPng ? 'image/png' : 'image/jpeg';
+  }
+  if (!Object.keys(repl).length) return {blob, changed: false};
+  const parts = []; let off = 0;
+  json.bufferViews.forEach((bv, i) => {
+    const o = bv.byteOffset || 0, data = repl[i] || bin.slice(o, o + bv.byteLength);
+    bv.byteOffset = off; bv.byteLength = data.length; parts.push(data); off += data.length;
+    const pad = (4 - off % 4) % 4; if (pad) { parts.push(new Uint8Array(pad)); off += pad; }
+  });
+  json.buffers[0].byteLength = off;
+  const js = new TextEncoder().encode(JSON.stringify(json)), jb = new Uint8Array(js.length + (4 - js.length % 4) % 4).fill(0x20); jb.set(js);
+  const h = new DataView(new ArrayBuffer(12)), jh = new DataView(new ArrayBuffer(8)), bh = new DataView(new ArrayBuffer(8));
+  h.setUint32(0, 0x46546C67, true); h.setUint32(4, 2, true); h.setUint32(8, 12 + 8 + jb.length + 8 + off, true);
+  jh.setUint32(0, jb.length, true); jh.setUint32(4, 0x4E4F534A, true); bh.setUint32(0, off, true); bh.setUint32(4, 0x004E4942, true);
+  return {blob: new Blob([h, jh, jb, bh, ...parts], {type: 'model/gltf-binary'}), changed: true};
+}
+async function getBlob(path) {                  // a file from this browser's list, or from the site
+  let plain = path; try { plain = decodeURIComponent(path); } catch (e) {}
+  for (const k of [path, plain]) { try { const v = await dbGet(k); if (v) return v.blob; } catch (e) {} }
+  try { const r = await fetch(path, {cache: 'no-store'}); if (r.ok) return await r.blob(); } catch (e) {}
+  return null;
+}
+async function shrinkAll() {
+  const MB = n => (n / 1e6).toFixed(1) + ' MB', done = [], imgs = new Set(), models = new Set();
+  data.art.forEach(a => { if (a.type === 'sculpture') { if (a.model) models.add(a.model); } else if (a.type !== 'video' && a.img) imgs.add(a.img); });
+  data.rooms.forEach(r => { if (r.wall === 'image' && r.wallImage) imgs.add(r.wallImage); if (r.floor === 'image' && r.floorImage) imgs.add(r.floorImage); if (r.model) models.add(r.model); });
+  const keyOf = p => { try { return decodeURIComponent(p); } catch (e) { return p; } };
+  for (const p of imgs) {
+    const old = await getBlob(p); if (!old || old.size < 6e5) continue;
+    const r = await resizeImage(old); if (r.blob.size > old.size * 0.9) continue;
+    const np = p.replace(/\.[^./]+$/, '') + '.jpg';
+    await dbPut(keyOf(np), {blob: r.blob, size: r.blob.size, added: Date.now()});
+    if (np !== p) { data.art.forEach(a => { if (a.img === p) a.img = np; }); data.rooms.forEach(rm => { if (rm.wallImage === p) rm.wallImage = np; if (rm.floorImage === p) rm.floorImage = np; }); }
+    done.push(p + ': ' + MB(old.size) + ' to ' + MB(r.blob.size));
+  }
+  for (const p of models) {
+    const old = await getBlob(p); if (!old) continue;
+    const r = await shrinkGlb(old); if (!r.changed || r.blob.size >= old.size) continue;
+    await dbPut(keyOf(p), {blob: r.blob, size: r.blob.size, added: Date.now()}); done.push(p + ': ' + MB(old.size) + ' to ' + MB(r.blob.size) + ' (textures)');
+  }
+  refreshFiles(); touch(); panelWork(); return done;
+}
+$('shrinkBtn').onclick = async () => {
+  $('weighOut').textContent = 'Shrinking...';
+  try {
+    const done = await shrinkAll(); await weigh();
+    $('weighOut').insertAdjacentHTML('afterbegin', done.length ? '<p><b>Made ' + done.length + ' file(s) smaller:</b></p><ul>' + done.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul><p>Download the zip and upload it to publish the smaller files.</p>' : '<p>Nothing needed shrinking.</p>');
+  } catch (err) { $('weighOut').textContent = 'Could not shrink: ' + err.message; }
+};
+
 // ---- Weight check: how heavy is the exhibition for weak computers? ----
 async function sizeOf(path) {
   let plain = path; try { plain = decodeURIComponent(path); } catch (e) {}
@@ -673,9 +749,9 @@ async function weigh() {
   for (const p of Object.keys(files)) { const n = await sizeOf(p); if (n === null) unknown++; else { rows.push({p, n, k: files[p]}); tot[files[p]] += n; } }
   const first = tot.image + tot.model + 0.8e6, MB = n => (n / 1e6).toFixed(1) + ' MB', nsp = data.rooms.reduce((n, r) => n + r.speakers.length, 0);
   const verdict = first <= 15e6 ? ['Good', '#1a7f37'] : first <= 30e6 ? ['Heavy', '#9a6700'] : ['Too heavy', '#b3261e'], tips = [];
-  rows.filter(r => r.k === 'image' && r.n > 6e5).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Add it again with "Choose file..." to resize it.'));
-  rows.filter(r => r.k === 'model' && r.n > 5e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Models under about 5 MB load faster.'));
-  rows.filter(r => r.k === 'video' && r.n > 20e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Videos under about 20 MB are better.'));
+  rows.filter(r => r.k === 'image' && r.n > 6e5).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Press "Shrink heavy files" to resize it.'));
+  rows.filter(r => r.k === 'model' && r.n > 5e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Models under about 5 MB load faster. "Shrink heavy files" makes their textures smaller.'));
+  rows.filter(r => r.k === 'video' && r.n > 20e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. Videos under about 20 MB are better. Compress it with HandBrake (preset "Fast 720p30"); a browser cannot do this reliably.'));
   rows.filter(r => r.k === 'music' && r.n > 8e6).forEach(r => tips.push(r.p + ' is ' + MB(r.n) + '. A smaller MP3 loads faster.'));
   if (nsp > 8) tips.push('You have ' + nsp + ' speakers. Many speakers can slow weak devices.');
   if (data.rooms.length > 8) tips.push('You have ' + data.rooms.length + ' rooms. The gallery uses at most 4 real lights, but every room adds walls to draw.');

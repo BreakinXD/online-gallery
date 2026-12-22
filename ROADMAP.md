@@ -20,7 +20,7 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 - [x] B5. "Walk in here" preview, start room, and a weight check that warns when the exhibition is too heavy for weak computers
 
 ## Phase C: fast on weak computers
-- [ ] C1. Automatic resizing of images and video, size limits for 3D models
+- [x] C1. Shrinking images and 3D model textures (new and existing files), limits for videos, models and music, guidance for compressing video
 - [ ] C2. Quality setting (low, medium, high) chosen automatically, with a loading bar
 - [ ] C3. Lite mode: a simple page that lists the exhibition's works with their labels, for very old devices and phones
 - [ ] C4. Test on an old laptop and an old phone, fix what is slow
@@ -37,7 +37,8 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 - [ ] E4. Rent a gallery: small, medium, large, premium (limits on rooms, size and number of works), and a price to enter an exhibition
 
 ## Phase F: visitors together
-- [ ] F1. See other visitors walking, usernames, hide visitors, capacity limit per room (about 20)
+- [x] F0. Minimal online: other visitors appear as stick figures with name tags (peer to peer, up to 12)
+- [ ] F1. More: nicer avatars, usernames that are checked, hide visitors, capacity limit per room (about 20)
 - [ ] F2. Text chat, invite friends, private rooms
 - [ ] F3. Artist talks and live events
 
