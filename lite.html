@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online Gallery (simple version)</title>
+<!-- The simple version of the gallery: no 3D, no music, only the works and their labels.
+     It reads the same exhibition.json as index.html. The code and styles are old-style on purpose,
+     so very old phones and computers can run them (no const, no arrow functions, no fetch, no CSS grid). -->
+<style>
+*{-webkit-box-sizing:border-box;box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#1d1d1f;color:#f1f1ee;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:1.5}
+.in{max-width:680px;margin:0 auto;padding:40px 20px}
+h1,h2,h3{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-weight:400;line-height:1.15;margin:0;word-wrap:break-word}
+h1{font-size:42px}
+h2{font-size:32px}
+h3{font-size:26px;font-style:italic}
+p{margin:0 0 12px;word-wrap:break-word}
+a{color:inherit}
+a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
+.sub{font-size:19px;margin:8px 0 24px}
+.rooms{list-style:none;margin:24px 0 0;padding:0}
+.rooms a{display:block;padding:10px 0}
+.wt{margin-top:14px}
+.wt b{display:block}
+.work{margin-top:48px}
+.pic{display:block;margin-bottom:16px}
+.pic img,.pic video{display:block;max-width:100%;border:0}
+.pic img{height:auto;max-height:85vh}
+.pic video{width:100%;background:#000}
+.wait{min-height:220px}
+.none{padding:28px 20px;border:1px solid}
+.by{margin:6px 0 2px;font-weight:600}
+.desc{margin-top:12px}
+.small{font-size:15px;margin-bottom:4px}
+.small+h3{margin-top:12px}
+#draft{padding:8px 20px;background:#2a6fdb;color:#fff;text-align:center;font-size:15px}
+</style>
+</head>
+<body>
+<div id="draft" style="display:none">Preview of your draft</div>
+<div class="in">
+  <h1 id="exTitle">Online Gallery</h1>
+  <p class="sub" id="exSub"></p>
+  <div id="exIntro"></div>
+  <p id="mode"></p>
+  <ul class="rooms" id="toc"></ul>
+  <p id="msg">Loading the exhibition...</p>
+  <noscript><p>This page needs JavaScript to list the works. Please turn it on in your browser's settings.</p></noscript>
+</div>
+<div id="list"></div>
+
+<script src="support.js"></script>
+<script>
+(function () {
+  'use strict';
+  var preview = location.search.indexOf('preview') >= 0, files = {}, waiting = [];
+  function $(id) { return document.getElementById(id); }
+  function add(parent, tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.appendChild(document.createTextNode(text));
+    parent.appendChild(e); return e;
+  }
+  function has(v) { return v !== undefined && v !== null && v !== '' && v !== '-'; }     // '-' means "nothing to say" on a label
+  function url(p) { try { return files[p] || files[decodeURIComponent(p)] || p; } catch (e) { return p; } }
+
+  // ---- Data: the editor's draft in preview mode, otherwise exhibition.json, otherwise exhibition.js ----
+  function loadFiles(done) {                      // files added in the editor but not published yet
+    try {
+      var rq = indexedDB.open('gallery-editor', 1);
+      rq.onupgradeneeded = function () { rq.result.createObjectStore('files'); };
+      rq.onerror = function () { done(); };
+      rq.onsuccess = function () {
+        var c = rq.result.transaction('files').objectStore('files').openCursor();
+        c.onsuccess = function () { var cur = c.result; if (cur) { files[cur.key] = URL.createObjectURL(cur.value.blob); cur['continue'](); } else done(); };
+        c.onerror = function () { done(); };
+      };
+    } catch (e) { done(); }
+  }
+  function load() {
+    var d;
+    if (preview) {
+      try { d = JSON.parse(localStorage.getItem('gallery-draft')); } catch (e) {}
+      if (d && d.rooms) { $('draft').style.display = 'block'; loadFiles(function () { show(d); }); return; }
+    }
+    var x = new XMLHttpRequest();
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var j = null; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (j && j.rooms) show(j); else loadOld();
+    };
+    try { x.open('GET', 'exhibition.json?v=' + new Date().getTime(), true); x.send(); } catch (e) { loadOld(); }
+  }
+  var triedOld = false;
+  function loadOld() {
+    if (triedOld) return; triedOld = true;
+    var s = document.createElement('script'); s.src = 'exhibition.js';
+    s.onload = s.onerror = function () {
+      if (typeof ROOMS === 'undefined') { $('msg').innerHTML = 'The exhibition could not be loaded. Check your connection and <a href="">try again</a>.'; return; }
+      show({exhibition: EXHIBITION, rooms: ROOMS, art: ART});
+    };
+    document.body.appendChild(s);
+  }
+
+  // ---- Pictures load only when they are about to scroll into view ----
+  function lazy() {
+    var limit = (window.innerHeight || document.documentElement.clientHeight) * 2, rest = [], i, w;
+    for (i = 0; i < waiting.length; i++) {
+      w = waiting[i];
+      if (w.box.getBoundingClientRect().top < limit) w.start(); else rest.push(w);
+    }
+    waiting = rest;
+  }
+  function picture(box, a) {
+    var link = add(box, 'a', 'wait pic'), img = document.createElement('img');
+    link.href = url(a.img); img.alt = a.title || '';
+    img.onload = function () { link.className = 'pic'; lazy(); };
+    img.onerror = function () { box.removeChild(link); note(box, 'This picture could not be loaded.'); lazy(); };
+    waiting.push({box: link, start: function () { link.appendChild(img); img.src = url(a.img); }});
+  }
+  function note(box, text) { box.insertBefore(add(box, 'div', 'pic none', text), box.firstChild); }
+  function video(box, a) {
+    var v = add(add(box, 'div', 'pic'), 'video');
+    v.setAttribute('controls', ''); v.setAttribute('playsinline', ''); v.setAttribute('preload', 'none'); v.setAttribute('aria-label', a.title || 'Video');
+    v.src = url(a.video);
+    var l = add(add(box, 'p', 'small'), 'a', '', 'Open the video file'); l.href = url(a.video);
+  }
+
+  // ---- The page ----
+  function colour(c) { return typeof c === 'number' ? c : parseInt(String(c || '#e9eaec').replace('#', ''), 16); }
+  function show(d) {
+    var ex = d.exhibition || {}, rooms = d.rooms, art = d.art || [], byId = {}, order = [], i;
+    for (i = 0; i < rooms.length; i++) { byId[rooms[i].id] = rooms[i]; rooms[i].works = []; }
+    for (i = 0; i < art.length; i++) (byId[art[i].room || 'hall'] || rooms[0]).works.push(art[i]);
+    // Rooms follow the suggested path first, then the ones that are not on it. Empty rooms are left out.
+    function put(r) { if (r && !r.listed && (r.works.length || r.text)) { r.listed = true; order.push(r); } }
+    for (i = 0; i < (ex.path || []).length; i++) put(byId[ex.path[i]]);
+    for (i = 0; i < rooms.length; i++) put(rooms[i]);
+
+    $('exTitle').innerHTML = '';
+    document.title = (ex.title || 'Online Gallery') + ' (simple version)';
+    $('exTitle').appendChild(document.createTextNode(ex.title || 'Online Gallery'));
+    $('exSub').appendChild(document.createTextNode(ex.subtitle || ''));
+    for (i = 0; i < (ex.intro || []).length; i++) add($('exIntro'), 'p', '', ex.intro[i]);
+    for (i = 0; i < order.length; i++) {
+      var l = add(add($('toc'), 'li'), 'a', '', (order[i].name || 'Room') + ' (' + order[i].works.length + (order[i].works.length === 1 ? ' work)' : ' works)'));
+      l.href = '#room-' + i; room(order[i], i);
+    }
+    if (order.length) $('msg').style.display = 'none'; else $('msg').innerHTML = 'Nothing is on show yet.';
+    lazy();
+  }
+  function room(r, n) {                           // each room keeps the wall colour it has in the 3D gallery
+    var c = colour(r.color), light = ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11 > 125;
+    var s = add($('list'), 'div'), box = add(s, 'div', 'in'), i;
+    s.id = 'room-' + n; s.style.backgroundColor = 'rgb(' + [(c >> 16) & 255, (c >> 8) & 255, c & 255].join(',') + ')'; s.style.color = light ? '#1d1d1f' : '#fff';
+    add(box, 'h2', '', r.name || 'Room');
+    if (r.text) { var t = add(box, 'div', 'wt'); if (has(r.text.title)) add(t, 'b', '', r.text.title); if (has(r.text.body)) add(t, 'p', '', r.text.body); }
+    for (i = 0; i < r.works.length; i++) work(box, r.works[i]);
+  }
+  function work(parent, a) {
+    var box = add(parent, 'div', 'work'), by = [];
+    if (a.type === 'sculpture') note(box, can3D ? 'This is a 3D sculpture. You can see it in the 3D gallery.' : 'This is a 3D sculpture. It can only be seen in the 3D gallery, on a newer device.');
+    else if (a.type === 'video' && a.video) video(box, a);
+    else if (a.img) picture(box, a);
+    else note(box, 'There is no picture of this work.');
+    add(box, 'h3', '', a.title || 'Untitled');
+    if (has(a.artist)) by.push(a.artist);
+    if (has(a.year)) by.push(a.year);
+    if (by.length) add(box, 'p', 'by', by.join(', '));
+    if (has(a.medium)) add(box, 'p', '', a.medium);
+    if (has(a.desc)) add(box, 'p', 'desc', a.desc);
+    if (has(a.price)) add(box, 'p', 'small', 'Price: ' + a.price);
+    if (has(a.contact)) add(box, 'p', 'small', 'Contact: ' + a.contact);
+  }
+
+  var can3D = window.canRun3D ? canRun3D() : true;
+  if (can3D) { var go = add($('mode'), 'a', '', 'Walk through the exhibition in 3D'); go.href = 'index.html' + location.search; }
+  else $('mode').appendChild(document.createTextNode('This is the simple version, because this browser cannot show the 3D gallery.'));
+  if (window.addEventListener) { addEventListener('scroll', lazy, false); addEventListener('resize', lazy, false); }
+  load();
+})();
+</script>
+</body>
+</html>

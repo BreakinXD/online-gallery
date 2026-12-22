@@ -5,6 +5,8 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 ## Files
 
 - `index.html`: the gallery visitors walk through
+- `lite.html`: the simple version without 3D, for very old devices and phones
+- `support.js`: checks if a browser can run the 3D gallery
 - `editor.html`: the private editor (open it on your GitHub Pages address, for example `.../editor.html`)
 - `exhibition.json`: your exhibition (rooms, works, texts). The editor writes this file.
 - `art`, `music`, `video`, `models`: your image, sound, video and 3D files
@@ -50,6 +52,16 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - **Auto** picks a level from the device (memory, processor cores, phone or computer, and the graphics chip), and a computer that only renders in software starts on Low. If the gallery then runs slowly for a few seconds, it lowers the quality by one step and says so.
 - What changes: sharpness (render size), the number of real lights (4, 2 or 1), the glow behind spotlights, how close you must be for a video to play, how many other visitors are shown (12, 8 or 6), and how far you can see.
 - You can share a link with a quality built in, for example `index.html?quality=low`.
+
+## Simple version (lite mode)
+
+`lite.html` is one plain page with the exhibition's works and labels: no 3D and no music. It reads the same `exhibition.json`, so there is nothing extra to edit.
+
+- Browsers that cannot run the 3D gallery are sent there automatically. Everyone else can choose it with the **Simple version** link on the start screen. Phones that can run 3D still get the 3D gallery first.
+- Rooms follow the suggested path and keep their wall colour and wall text. Rooms with no works and no wall text are left out.
+- Pictures load as you scroll, and videos only when you press play. Sculptures show their label only, because a 3D model needs the 3D gallery.
+- A `-` on a label (for example as the year) is left out.
+- To see your draft this way, press **Preview** in the editor and then **Simple version**.
 
 ## Online visitors
 
