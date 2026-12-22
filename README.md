@@ -43,6 +43,14 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - **Shrink heavy files:** makes images smaller (resized to 1600 pixels, saved as JPG) and shrinks the textures inside 3D models to 1024 pixels. A model went from 6.1 MB to 1.8 MB this way, and it needs far less graphics memory. Then download the zip and upload it.
 - **Limits:** files you add are checked. Videos, music and models over 25 MB are refused, because the GitHub website cannot upload them. Models over 20 MB are refused as too heavy. For videos, use a program like HandBrake (preset "Fast 720p30"), because a browser cannot compress video reliably.
 
+## Quality and loading
+
+- A loading bar shows how many images and models have loaded, on the start screen and as a thin line at the top of the screen afterwards. The Enter button is ready as soon as the rooms are built, and pictures appear as they arrive.
+- **Quality** is Low, Medium or High, and the button in the top-left corner (or the **Q** key) switches between Auto, Low, Medium and High. The choice is remembered.
+- **Auto** picks a level from the device (memory, processor cores, phone or computer, and the graphics chip), and a computer that only renders in software starts on Low. If the gallery then runs slowly for a few seconds, it lowers the quality by one step and says so.
+- What changes: sharpness (render size), the number of real lights (4, 2 or 1), the glow behind spotlights, how close you must be for a video to play, how many other visitors are shown (12, 8 or 6), and how far you can see.
+- You can share a link with a quality built in, for example `index.html?quality=low`.
+
 ## Online visitors
 
 When visitors enter, they type a name. Everyone who is in the gallery at the same time appears to the others as a stick figure with their name above the head, and the top-left corner shows how many people are online. In the editor, the Exhibition section has a switch to turn this off.

@@ -21,7 +21,7 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 
 ## Phase C: fast on weak computers
 - [x] C1. Shrinking images and 3D model textures (new and existing files), limits for videos, models and music, guidance for compressing video
-- [ ] C2. Quality setting (low, medium, high) chosen automatically, with a loading bar
+- [x] C2. Quality setting (low, medium, high) chosen automatically for the device and lowered if it runs slowly, switch with Q, and a loading bar
 - [ ] C3. Lite mode: a simple page that lists the exhibition's works with their labels, for very old devices and phones
 - [ ] C4. Test on an old laptop and an old phone, fix what is slow
 

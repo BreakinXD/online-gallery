@@ -41,6 +41,16 @@ canvas{display:block;touch-action:none}
 #online{position:fixed;left:16px;top:96px;z-index:1;padding:4px 10px;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;pointer-events:none}
 #start .nm{display:block;margin:0 0 18px;font-size:14px}
 #start .nm input{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;font-size:16px;border:0;background:#f1f1ee;color:#1d1d1f}
+#loadbar{height:4px;background:#4a4a4f;margin:0 0 6px}
+#loadbar i{display:block;height:100%;width:0;background:#6aa7ff;transition:width .2s}
+#loadTxt{font-size:13px;opacity:.8;margin:0 0 16px;min-height:18px}
+#go:disabled{opacity:.6;cursor:default}
+#topbar{position:fixed;left:0;top:0;height:3px;width:0;background:#6aa7ff;z-index:5;transition:width .2s;pointer-events:none}
+#qualHud{position:fixed;left:16px;top:126px;z-index:1;padding:4px 10px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;cursor:pointer}
+#qualHud:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#toast{position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:4;max-width:90%;padding:8px 14px;background:rgba(24,24,26,.85);color:#fff;font:14px system-ui,sans-serif;pointer-events:none}
+#start .lite{font-size:14px;margin:18px 0 0;opacity:.85}
+#start .lite a{color:#8ec1ff}
 </style>
 </head>
 <body>
@@ -48,6 +58,9 @@ canvas{display:block;touch-action:none}
 <div id="room"><span id="rn"></span><small id="rnext"></small></div>
 <button id="mute" hidden>Music on</button>
 <div id="online" hidden></div>
+<button id="qualHud" title="Change the quality (Q)">Quality: Auto</button>
+<div id="topbar" hidden></div>
+<div id="toast" hidden></div>
 <canvas id="map" aria-label="Floor plan"></canvas>
 <div id="pad"><button data-k="KeyW" aria-label="Walk forward">▲</button><button data-k="KeyS" aria-label="Walk back">▼</button></div>
 
@@ -58,11 +71,13 @@ canvas{display:block;touch-action:none}
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on</li>
+    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality</li>
     <li>The blue dotted line on the map is a suggested path</li>
   </ul>
   <label class="nm" id="nameBox">Your name (other visitors see it above your head)<input id="myName" maxlength="16" autocomplete="off"></label>
-  <button id="go">Enter the gallery</button>
+  <div id="loadbar"><i></i></div><div id="loadTxt">Loading the exhibition...</div>
+  <button id="go" disabled>Loading...</button>
+  <p class="lite" id="liteNote"><a href="lite.html">Simple version</a> (no 3D, for slow devices)</p>
 </div></div>
 
 <aside id="info" hidden role="dialog" aria-labelledby="title">
@@ -117,10 +132,43 @@ if (location.search.indexOf('preview') >= 0) {
 // ---- Setup ------------------------------------------------------------------
 const H = 4.2;
 const $ = id => document.getElementById(id);
+// ---- Loading bar for images and models ----
+let loadStarted = false;
+const loadUI = (loaded, total) => {
+  const pct = total ? Math.round(loaded / total * 100) : 100;
+  $('loadbar').firstElementChild.style.width = pct + '%'; $('topbar').style.width = pct + '%';
+  $('loadTxt').textContent = loaded < total ? 'Loading images and models: ' + loaded + ' of ' + total : 'Everything is loaded.';
+};
+THREE.DefaultLoadingManager.onStart = (u, l, t) => { loadStarted = true; $('topbar').hidden = false; loadUI(l, t); };
+THREE.DefaultLoadingManager.onProgress = (u, l, t) => loadUI(l, t);
+THREE.DefaultLoadingManager.onLoad = () => { loadUI(1, 1); setTimeout(() => { $('topbar').hidden = true; }, 600); };
+setTimeout(() => { if (!loadStarted) loadUI(1, 1); }, 1500);
+function toast(t) { const e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { e.hidden = true; }, 4500); }
+
+// ---- Quality: low, medium or high ----
+const Q = {
+  low: {pr: 0.8, lamps: 1, glow: false, vr: 6, peers: 6, far: 35},
+  medium: {pr: 1, lamps: 2, glow: true, vr: 9, peers: 8, far: 50},
+  high: {pr: Math.min(devicePixelRatio, 2), lamps: 4, glow: true, vr: 12, peers: 12, far: 60}
+};
+const cap = t => t[0].toUpperCase() + t.slice(1);
+function autoLevel() {                          // a guess from the device: memory, processor cores, phone or not, and the graphics chip
+  const mem = navigator.deviceMemory || 4, cores = navigator.hardwareConcurrency || 4, mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  let gpu = '';
+  try { const c = document.createElement('canvas'), gl = c.getContext('webgl'), x = gl && gl.getExtension('WEBGL_debug_renderer_info'); if (x) gpu = gl.getParameter(x.UNMASKED_RENDERER_WEBGL) || ''; if (gl && gl.getExtension('WEBGL_lose_context')) gl.getExtension('WEBGL_lose_context').loseContext(); } catch (e) {}
+  if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return 'low';
+  const score = (mem >= 8 ? 2 : mem >= 4 ? 1 : 0) + (cores >= 8 ? 2 : cores >= 4 ? 1 : 0) - (mobile ? 1 : 0) - (/Intel/i.test(gpu) && !/Iris|Arc/i.test(gpu) ? 1 : 0);
+  return score >= 4 ? 'high' : score >= 2 ? 'medium' : 'low';
+}
+const autoLvl = autoLevel();
+let pref = 'auto', MAXPEERS = 12, VR = 12;
+try { pref = new URLSearchParams(location.search).get('quality') || localStorage.getItem('gallery-quality') || 'auto'; } catch (e) {}
+if (!Q[pref]) pref = 'auto';
+let level = pref === 'auto' ? autoLvl : pref;
 let renderer;
-try { renderer = new THREE.WebGLRenderer({antialias:true}); }
-catch (e) { document.body.innerHTML = '<p style="color:#fff;padding:24px">This browser cannot run 3D (WebGL). Try Chrome, Firefox, Edge or Safari.</p>'; throw e; }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+try { renderer = new THREE.WebGLRenderer({antialias: level !== 'low'}); }
+catch (e) { document.body.innerHTML = '<p style="color:#fff;padding:24px;font:17px system-ui,sans-serif">This browser cannot run 3D (WebGL). <a style="color:#8ec1ff" href="lite.html' + location.search + '">Open the simple version</a> of the exhibition, or try Chrome, Firefox, Edge or Safari.</p>'; throw e; }
+renderer.setPixelRatio(Q[level].pr);
 const cv = renderer.domElement;
 document.body.prepend(cv);
 
@@ -238,11 +286,39 @@ ROOMS.forEach((room, ri) => {
 });
 
 const lamps = Array.from({length: Math.min(4, ROOMS.length)}, () => { const l = new THREE.PointLight(0xfff4e6, 0.5, 22); scene.add(l); return l; });
-function placeLamps() {                         // real lights are limited to 4: they sit in the rooms nearest to the visitor
-  const p = cam.position, near = ROOMS.length <= lamps.length ? ROOMS : [...ROOMS].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-  lamps.forEach((l, i) => l.position.set(near[i].x, (near[i].h || 4.2) - 0.4, near[i].z));
+let nLamps = lamps.length;
+function placeLamps() {                         // real lights are few (4 at most, fewer on weaker settings): they sit in the rooms nearest to the visitor
+  const p = cam.position, near = ROOMS.length <= nLamps ? ROOMS : [...ROOMS].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+  lamps.slice(0, nLamps).forEach((l, i) => l.position.set(near[i].x, (near[i].h || 4.2) - 0.4, near[i].z));
 }
 placeLamps();
+const glows = [];
+function applyQuality() {
+  const q = Q[level]; renderer.setPixelRatio(q.pr); cam.far = q.far; cam.updateProjectionMatrix();
+  const n = Math.min(lamps.length, q.lamps);
+  if (n !== nLamps) {
+    lamps.forEach((l, i) => { if (i < n) { if (!l.parent) scene.add(l); } else scene.remove(l); }); nLamps = n; placeLamps();
+    scene.traverse(o => { [].concat(o.material || []).forEach(m => { m.needsUpdate = true; }); });
+  }
+  glows.forEach(g => { g.visible = q.glow; }); VR = q.vr; MAXPEERS = q.peers;
+  $('qualHud').textContent = 'Quality: ' + (pref === 'auto' ? 'Auto (' + cap(level) + ')' : cap(level));
+  resize();
+}
+function setPref(p) { pref = p; try { localStorage.setItem('gallery-quality', p); } catch (e) {} level = p === 'auto' ? autoLvl : p; applyQuality(); toast('Quality: ' + (p === 'auto' ? 'Auto, using ' + cap(level) : cap(p))); }
+function cycleQuality() { const order = ['auto', 'low', 'medium', 'high']; setPref(order[(order.indexOf(pref) + 1) % order.length]); }
+$('qualHud').onclick = cycleQuality;
+applyQuality();
+let fpsLast = 0, fpsN = 0, fpsT = 0, warm = 0;
+function watchFps() {                           // on Auto: if the gallery runs slowly for a few seconds, lower the quality one step
+  const now = performance.now(), d = fpsLast ? now - fpsLast : 0; fpsLast = now;
+  if (pref !== 'auto' || !$('start').hidden || level === 'low' || document.hidden || d > 1000) { fpsN = fpsT = 0; if (!$('start').hidden) warm = 0; return; }
+  warm += d; if (warm < 2500) return;
+  fpsN++; fpsT += d;
+  if (fpsT > 5000) {
+    const fps = fpsN * 1000 / fpsT; fpsN = fpsT = 0;
+    if (fps < 24) { level = level === 'high' ? 'medium' : 'low'; applyQuality(); warm = 0; toast('Lowered the quality to ' + cap(level) + ' for smoother movement. Press Q to change it.'); }
+  }
+}
 
 // Bench in the middle of the main hall (only if there is a room at the centre)
 if (ROOMS.some(r => Math.abs(r.x) < r.w / 2 && Math.abs(r.z) < r.d / 2)) { box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0); solid(-1.5, 1.5, -0.45, 0.45); }
@@ -284,7 +360,7 @@ function addSpot(g, w, h, R) {
     gr.addColorStop(0, 'rgba(255,244,225,0.9)'); gr.addColorStop(1, 'rgba(255,244,225,0)'); q.fillStyle = gr; q.fillRect(0, 0, 128, 128); glowTex = new THREE.CanvasTexture(c);
   }
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(w + 2.2, h + 2.2), new THREE.MeshBasicMaterial({map: glowTex, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending}));
-  glow.position.set(0, 0.3, 0.012); g.add(glow);
+  glow.position.set(0, 0.3, 0.012); glow.visible = Q[level].glow; glows.push(glow); g.add(glow);
   const top = (R.h || 4.2) - 1.7, lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.18, 12), mat(0x1f2023)); lamp.position.set(0, top - 0.1, 0.9); g.add(lamp);
   const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.06, 12), new THREE.MeshBasicMaterial({color: 0xfff4d6})); bulb.rotation.x = Math.PI / 2; bulb.position.set(0, top - 0.2, 0.9); g.add(bulb);
 }
@@ -395,7 +471,7 @@ ROOMS.forEach(room => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); });
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -588,15 +664,15 @@ function videoUpdate() {                       // video screens play (and make s
   const p = cam.position;
   videos.forEach(o => {
     const d = Math.hypot(o.x - p.x, o.z - p.z), v = o.v;
-    if (d < 12) {
+    if (d < VR) {
       if (v.paused) v.play().catch(() => {});
-      if (o.a.sound) { v.muted = !musicOn; v.volume = Math.pow(Math.max(0, 1 - d / 12), 1.6); }
+      if (o.a.sound) { v.muted = !musicOn; v.volume = Math.pow(Math.max(0, 1 - d / VR), 1.6); }
     } else if (!v.paused) v.pause();
   });
 }
 
 // ---- Other visitors: peer to peer, no server. Each one appears as a stick figure with a name above the head. ----
-const others = {}, direct = {}, gone = {}, MAXPEERS = 12, preview = location.search.indexOf('preview') >= 0, myId = Math.random().toString(36).slice(2, 10);
+const others = {}, direct = {}, gone = {}, preview = location.search.indexOf('preview') >= 0, myId = Math.random().toString(36).slice(2, 10);
 let netSend = null, relSend = null, myName = 'Guest';
 try { $('myName').value = localStorage.getItem('gallery-name') || 'Guest' + Math.floor(100 + Math.random() * 900); } catch (e) { $('myName').value = 'Guest' + Math.floor(100 + Math.random() * 900); }
 if (EXHIBITION.online === false) $('nameBox').hidden = true;
@@ -683,6 +759,7 @@ const clock = new THREE.Clock();
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.05);
+  watchFps();
   spinners.forEach(o => { o.rotation.y += dt * 0.5; });
   animateOthers(dt);
   if (!infoOpen && $('start').hidden) {
@@ -694,13 +771,15 @@ function loop() {
     tryMove(0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp);
   }
   cam.rotation.set(pitch, yaw, 0);
-  if (ROOMS.length > lamps.length) placeLamps();
+  if (ROOMS.length > nLamps) placeLamps();
   hud();
   audioUpdate();
   videoUpdate();
   renderer.render(scene, cam);
 }
 function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+$('go').disabled = false; $('go').textContent = 'Enter the gallery';
+if (autoLvl === 'low' && pref === 'auto') { $('liteNote').innerHTML = 'This device looks slow. <a href="lite.html">Open the simple version</a> if the gallery feels choppy.'; }
 addEventListener('resize', resize); resize(); loop();
 }
 </script>
