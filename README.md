@@ -12,6 +12,11 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `art`, `music`, `video`, `models`: your image, sound, video and 3D files
 - `GLTFLoader.js`: loads 3D models
 - `net.js`: lets visitors see each other (loaded only when someone enters)
+- `my.html`: log in, and see, publish and delete your online exhibitions
+- `config.js`: the address and public key of your Supabase project
+- `cloud.js`: opens published exhibitions (`index.html?show=...`)
+- `supabase.js`: the Supabase library (version 2.121.0, MIT licence), used by the editor and `my.html`
+- `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
 ## Controls
@@ -71,6 +76,30 @@ When visitors enter, they type a name. Everyone who is in the gallery at the sam
 - Up to 12 people are shown at once. Visitors pass on who they can see, so everyone sees everyone even when some connections fail.
 - Preview mode has its own separate room, so your private tests never show up in the public gallery.
 - Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), names are not checked or moderated yet, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
+
+## Accounts and online exhibitions
+
+With a Supabase project connected, exhibitions can live in an account instead of in this repo. The exhibition in `exhibition.json` keeps working as before.
+
+**Setting it up (once)**
+
+1. In Supabase, open **SQL Editor**, paste all of `supabase/schema.sql` and press **Run**. Run it again whenever that file changes; it keeps your data.
+2. Under **Authentication > URL Configuration**, set the Site URL to your `my.html` address and add the same address under Redirect URLs.
+3. Put the Project URL and the publishable key (`sb_publishable_...`) in `config.js`. Never put a secret key (`sb_secret_...`) there.
+4. Supabase's own emails (confirm an account, new password) only reach members of your Supabase team, and only a few per hour. Before other people sign up, connect a mail service under **Authentication > Emails > SMTP Settings**, or turn on Google log in under **Authentication > Sign In / Providers**. The Google button appears on `my.html` by itself.
+
+**Using it**
+
+- Open `my.html` and create an account. **New exhibition** starts an empty one. To begin with this site's exhibition, open `editor.html` and press **Save a copy online**.
+- **Save online** in the editor saves the exhibition and its files to your account. Only you can see it. If it was changed on another device in the meantime, the editor refuses to overwrite it.
+- **Publish** in My exhibitions gives it one link, with an opening and a closing date if you like. Visitors see a copy from the moment you publish, so you can keep editing. Press **Publish latest version** to show your changes.
+- Before the opening date and after the closing date, the link only shows the title and the date.
+
+**Good to know**
+
+- Each account can have 5 exhibitions and about 100 MB of files, and one file can be 25 MB. The first two are in the `limits` table in Supabase.
+- Someone who opened an exhibition can still open its files for up to a day after it closes, because file addresses last that long.
+- The free Supabase plan pauses after a week without activity, allows 5 GB of downloads a month, and makes no backups.
 
 ## Things you can set by hand in exhibition.json
 

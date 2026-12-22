@@ -70,6 +70,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     </div>
     <div id="status" role="status"></div>
 
+    <details open><summary>Online</summary>
+      <div id="onBox" class="hint"></div>
+      <div class="bar"><button id="onSave" class="primary" hidden>Save online</button><button id="onMine" hidden>My exhibitions</button></div>
+    </details>
+
     <details open><summary>Exhibition</summary>
       <label>Title <input id="exTitle"></label>
       <label>Subtitle <input id="exSub"></label>
@@ -100,14 +105,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div id="weighOut" class="hint">Estimates how heavy your exhibition is for weak computers and slow connections.</div>
     </details>
 
-    <details open><summary>Files to upload</summary>
+    <details open><summary id="filesTitle">Files to upload</summary>
       <div id="fileList" class="hint">No new files.</div>
-      <div class="bar"><button id="zipBtn" class="primary">Download everything (zip)</button><button id="clearFiles">I uploaded them</button></div>
-      <div class="hint">Images you add here are resized and renamed for you. They are kept in this browser, so Preview can show them. To publish: download the zip, unzip it, and upload everything inside to your GitHub repo.</div>
+      <div class="bar" id="filesBar"><button id="zipBtn" class="primary">Download everything (zip)</button><button id="clearFiles">I uploaded them</button></div>
+      <div class="hint" id="filesHint">Images you add here are resized and renamed for you. They are kept in this browser, so Preview can show them. To publish: download the zip, unzip it, and upload everything inside to your GitHub repo.</div>
     </details>
   </div>
 </div>
 
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script src="supabase.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -136,8 +144,8 @@ function serialize(d) {
 }
 function setStatus(t) { $('status').textContent = t; }
 function touch() {
-  try { localStorage.setItem('gallery-draft', serialize(data)); localStorage.setItem('gallery-draft-time', new Date().toLocaleString()); } catch (e) {}
-  setStatus('Draft saved in this browser. Use "Save file" to download it.');
+  try { localStorage.setItem(CLOUD.draftKey, serialize(data)); localStorage.setItem(CLOUD.draftKey + '-time', new Date().toLocaleString()); } catch (e) {}
+  setStatus(CLOUD.id ? 'Draft saved in this browser. Press "Save online" to keep it in your account.' : 'Draft saved in this browser. Use "Save file" to download it.');
   draw();
 }
 
@@ -602,7 +610,7 @@ $('addImgs').onclick = async () => {
 
 // ---- Files added in the editor: resized, renamed, kept in this browser and exported as a zip ----
 let idb = null;
-const openDB = () => idb || (idb = new Promise((res, rej) => { const rq = indexedDB.open('gallery-editor', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('files'); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }));
+const openDB = () => idb || (idb = new Promise((res, rej) => { const rq = indexedDB.open(CLOUD.dbName, 1); rq.onupgradeneeded = () => rq.result.createObjectStore('files'); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }));
 const dbDo = (mode, fn) => openDB().then(db => new Promise((res, rej) => { const rq = fn(db.transaction('files', mode).objectStore('files')); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }));
 const dbPut = (k, v) => dbDo('readwrite', s => s.put(v, k)), dbDel = k => dbDo('readwrite', s => s.delete(k)), dbClear = () => dbDo('readwrite', s => s.clear());
 const dbKeys = () => dbDo('readonly', s => s.getAllKeys()), dbGet = k => dbDo('readonly', s => s.get(k));
@@ -703,7 +711,7 @@ async function shrinkGlb(blob, maxPx = 1024) {
 async function getBlob(path) {                  // a file from this browser's list, or from the site
   let plain = path; try { plain = decodeURIComponent(path); } catch (e) {}
   for (const k of [path, plain]) { try { const v = await dbGet(k); if (v) return v.blob; } catch (e) {} }
-  try { const r = await fetch(path, {cache: 'no-store'}); if (r.ok) return await r.blob(); } catch (e) {}
+  try { const r = await fetch(onlineUrl(path), {cache: 'no-store'}); if (r.ok) return await r.blob(); } catch (e) {}
   return null;
 }
 async function shrinkAll() {
@@ -738,13 +746,19 @@ $('shrinkBtn').onclick = async () => {
 async function sizeOf(path) {
   let plain = path; try { plain = decodeURIComponent(path); } catch (e) {}
   for (const k of [path, plain]) { try { const v = await dbGet(k); if (v) return v.size; } catch (e) {} }
+  if (row && row.files[path]) return onlineSizes[row.files[path]] || null;
   try { const r = await fetch(path, {method: 'HEAD', cache: 'no-store'}); if (r.ok) return +r.headers.get('content-length') || null; } catch (e) {}
   return null;
 }
-async function weigh() {
+function usedFiles() {                          // every file the exhibition uses, with its kind
   const files = {}, add = (p, k) => { if (p) files[p] = k; };
   data.art.forEach(a => { if (a.type === 'video') add(a.video, 'video'); else if (a.type === 'sculpture') add(a.model, 'model'); else add(a.img, 'image'); });
   data.rooms.forEach(r => { if (r.wall === 'image') add(r.wallImage, 'image'); if (r.floor === 'image') add(r.floorImage, 'image'); add(r.model, 'model'); r.speakers.forEach(sp => (Array.isArray(sp.music) ? sp.music : sp.music ? [sp.music] : []).forEach(m => add(m, 'music'))); });
+  return files;
+}
+async function weigh() {
+  const files = usedFiles();
+  await readSizes();
   const rows = [], tot = {image: 0, video: 0, model: 0, music: 0}; let unknown = 0;
   for (const p of Object.keys(files)) { const n = await sizeOf(p); if (n === null) unknown++; else { rows.push({p, n, k: files[p]}); tot[files[p]] += n; } }
   const first = tot.image + tot.model + 0.8e6, MB = n => (n / 1e6).toFixed(1) + ' MB', nsp = data.rooms.reduce((n, r) => n + r.speakers.length, 0);
@@ -764,7 +778,7 @@ async function weigh() {
     (tips.length ? '<p>What to improve:</p><ul>' + tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<p>Nothing to improve.</p>');
 }
 $('weighBtn').onclick = () => { $('weighOut').textContent = 'Measuring...'; weigh().catch(err => { $('weighOut').textContent = 'Could not measure: ' + err.message; }); };
-$('walk').onclick = () => { touch(); window.open('index.html?preview=1&room=' + encodeURIComponent((selRoom || data.rooms[0]).id), '_blank'); };
+$('walk').onclick = () => { touch(); window.open('index.html?preview=1' + draftId + '&room=' + encodeURIComponent((selRoom || data.rooms[0]).id), '_blank'); };
 
 // ---- Files and preview -----------------------------------------------------------------------------------------------------
 $('save').onclick = () => {
@@ -778,21 +792,120 @@ $('loadIn').onchange = e => {
   f.text().then(t => { data = normalize(JSON.parse(t)); selRoom = null; selWork = null; refresh(); fit(); touch(); setStatus('Loaded ' + f.name + '.'); }).catch(() => setStatus('That file could not be read.'));
   e.target.value = '';
 };
-$('preview').onclick = () => { touch(); window.open('index.html?preview=1', '_blank'); };
+$('preview').onclick = () => { touch(); window.open('index.html?preview=1' + draftId, '_blank'); };
 
 function refresh() { panelExhibition(); panelRoom(); panelWork(); draw(); }
 function start(d) {
   data = normalize(d); selRoom = data.rooms[0]; selWork = null; refresh(); fit(); draw(); refreshFiles();
-  let draft = null; try { draft = localStorage.getItem('gallery-draft'); } catch (e) {}
+  let draft = null; try { draft = localStorage.getItem(CLOUD.draftKey); } catch (e) {}
   if (draft && draft !== serialize(data)) {
-    $('draftTime').textContent = localStorage.getItem('gallery-draft-time') || 'earlier';
+    $('draftTime').textContent = localStorage.getItem(CLOUD.draftKey + '-time') || 'earlier';
     $('draft').hidden = false;
     $('restore').onclick = () => { data = normalize(JSON.parse(draft)); selRoom = data.rooms[0]; selWork = null; $('draft').hidden = true; refresh(); fit(); draw(); };
-    $('discard').onclick = () => { try { localStorage.removeItem('gallery-draft'); } catch (e) {} $('draft').hidden = true; };
+    $('discard').onclick = () => { try { localStorage.removeItem(CLOUD.draftKey); } catch (e) {} $('draft').hidden = true; };
   }
 }
-fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw 0; return r.json(); }).then(start)
-  .catch(() => { start({}); setStatus('exhibition.json was not found, so this is a new exhibition. You can also use Load file.'); });
+
+// ---- Online: exhibitions kept in your account (accounts and publishing are on my.html) ----
+const sb = CLOUD.on ? supabase.createClient(CLOUD.url, CLOUD.key) : null, draftId = CLOUD.id ? '&id=' + CLOUD.id : '';
+let row = null, urls = {}, saving = false;
+const onlineSizes = {};                         // stored file name -> size, for the weight check
+// row: the exhibition as it was last saved online. urls: temporary addresses of its files
+async function readSizes() { if (row) must(await sb.storage.from('exhibitions').list(row.id, {limit: 1000})).forEach(f => { onlineSizes[f.name] = f.metadata && f.metadata.size; }); }
+function onlineUrl(path) { return urls[path] || path; }
+const TYPES = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a: 'audio/mp4', wav: 'audio/wav', glb: 'model/gltf-binary'};
+const must = r => { if (r.error) throw r.error; return r.data; };
+const isDone = e => String(e.statusCode || e.status) === '409' || /exists/i.test(e.message);
+async function localFile(path) {                // a file added in this browser and not saved online yet
+  let plain = path; try { plain = decodeURIComponent(path); } catch (e) {}
+  for (const k of [path, plain]) { try { const v = await dbGet(k); if (v) return {key: k, blob: v.blob, added: v.added}; } catch (e) {} }
+  return null;
+}
+async function signFiles(id, files) {           // temporary addresses, so Preview and the weight check can read the private files
+  const names = [...new Set(Object.values(files))], byName = {};
+  if (names.length) must(await sb.storage.from('exhibitions').createSignedUrls(names.map(n => id + '/' + n), CLOUD.DAY)).forEach(s => { if (s.signedUrl) byName[s.path.split('/')[1]] = s.signedUrl; });
+  urls = {}; Object.keys(files).forEach(p => { if (byName[files[p]]) urls[p] = byName[files[p]]; });
+  try { localStorage.setItem(CLOUD.filesKey, JSON.stringify(urls)); } catch (e) {}
+}
+async function removeUnused(id, files) {        // files that neither the draft nor the published version uses any more
+  const pub = must(await sb.from('publications').select('files').eq('exhibition_id', id).maybeSingle());
+  const keep = new Set([...Object.values(files), ...Object.values(pub ? pub.files : {})]);
+  const old = must(await sb.storage.from('exhibitions').list(id, {limit: 1000})).map(f => f.name).filter(n => !keep.has(n));
+  if (old.length) must(await sb.storage.from('exhibitions').remove(old.map(n => id + '/' + n)));
+}
+async function saveOnline() {
+  const text = serialize(data), content = JSON.parse(text), title = (content.exhibition.title || 'My exhibition').slice(0, 200), paths = Object.keys(usedFiles());
+  const isNew = !row, files = {}, uploaded = [], missing = [];
+  let id = row && row.id;
+  if (isNew) id = must(await sb.from('exhibitions').insert({title, data: content}).select('id').single()).id;
+  try {
+    for (const [i, path] of paths.entries()) {
+      setStatus('Saving online: file ' + (i + 1) + ' of ' + paths.length + '...');
+      const mine = await localFile(path);
+      if (!mine && row && row.files[path]) { files[path] = row.files[path]; continue; }      // already online
+      let blob = mine && mine.blob;
+      if (!blob) try { const r = await fetch(path); if (r.ok) blob = await r.blob(); } catch (e) {}
+      const ext = extOf(path);
+      if (!blob || !TYPES[ext]) { missing.push(path); continue; }
+      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].slice(0, 20).map(b => b.toString(16).padStart(2, '0')).join('');
+      files[path] = hash + '.' + ext;
+      const up = await sb.storage.from('exhibitions').upload(id + '/' + files[path], new Blob([blob], {type: TYPES[ext]}), {contentType: TYPES[ext], cacheControl: '31536000'});
+      if (up.error && !isDone(up.error)) throw new Error(/row-level security|unauthorized/i.test(up.error.message) ? 'There is no space left in your account. Delete an exhibition, or use smaller files.' : path + ': ' + up.error.message);
+      if (mine) uploaded.push(mine);
+    }
+    let q = sb.from('exhibitions').update({title, data: content, files}).eq('id', id);
+    if (row) q = q.eq('updated_at', row.updated_at);
+    const saved = must(await q.select('id,updated_at,files').maybeSingle());
+    if (!saved) throw new Error('This exhibition was changed somewhere else since you opened it. Press "Save file" to keep a copy of this version, then reload the page.');
+    if (isNew) { location.href = 'editor.html?id=' + id; return; }
+    row = saved;
+  } catch (e) {
+    if (isNew) { try { await sb.storage.from('exhibitions').remove(Object.values(files).map(n => id + '/' + n)); await sb.from('exhibitions').delete().eq('id', id); } catch (e2) {} }
+    throw e;
+  }
+  let note = '';
+  try {
+    await signFiles(id, files);                   // from here on the files are read from your account, not from this browser
+    for (const f of uploaded) { const now = await dbGet(f.key); if (now && now.added === f.added) await dbDel(f.key); }
+    await removeUnused(id, files);
+  } catch (e) { note = ' Tidying up did not finish, and will be tried again at the next save.'; }
+  if (serialize(data) === text) try { localStorage.removeItem(CLOUD.draftKey); } catch (e) {}
+  refreshFiles();
+  setStatus('Saved online.' + (missing.length ? ' These files were not found, so they are missing: ' + missing.join(', ') + '.' : '') + note);
+}
+$('onSave').onclick = async () => {
+  if (saving) return; saving = true; $('onSave').disabled = true;
+  try { await saveOnline(); }
+  catch (e) { setStatus('Not saved online. ' + (/row-level security/i.test(e.message) ? 'You have reached the number of exhibitions one account can have.' : e.message)); }
+  saving = false; $('onSave').disabled = false;
+};
+$('onMine').onclick = () => { location.href = 'my.html'; };
+async function startOnline() {
+  const say = t => { $('onBox').textContent = t; };
+  if (!sb) return say('Accounts are not connected on this site yet.');
+  const session = (await sb.auth.getSession()).data.session;
+  $('onMine').hidden = false;
+  if (!session) { $('onMine').textContent = 'Log in'; $('onMine').onclick = () => { location.href = 'my.html' + (CLOUD.id ? '?open=' + CLOUD.id : ''); }; return say('Log in to keep exhibitions in your account and publish them with one link.'); }
+  $('onSave').hidden = false;
+  if (CLOUD.id) say('Logged in as ' + session.user.email + '. Visitors see your changes after you save online and publish them in My exhibitions.');
+  else { $('onSave').textContent = 'Save a copy online'; say('Logged in as ' + session.user.email + '. This is the exhibition of this website. You can save a copy of it in your account.'); }
+}
+async function openEditor() {
+  await startOnline().catch(e => { $('onBox').textContent = 'Could not reach your account: ' + e.message; });
+  if (!CLOUD.id) {
+    return fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw 0; return r.json(); }).then(start)
+      .catch(() => { start({}); setStatus('exhibition.json was not found, so this is a new exhibition. You can also use Load file.'); });
+  }
+  $('filesTitle').textContent = 'Files not saved online yet'; $('filesBar').hidden = true;
+  $('filesHint').textContent = 'Images you add here are resized for you. They are kept in this browser until you press Save online.';
+  if (!sb || $('onSave').hidden) { $('side').querySelectorAll('details:not(:first-of-type), .bar').forEach(e => { if (!e.contains($('onMine'))) e.hidden = true; }); return setStatus('Log in to open this exhibition.'); }
+  try {
+    const got = must(await sb.from('exhibitions').select('id,updated_at,files,data').eq('id', CLOUD.id).maybeSingle());
+    if (!got) { $('onSave').hidden = true; return setStatus('This exhibition was not found in your account.'); }
+    row = got; await signFiles(row.id, row.files); start(row.data);
+  } catch (e) { $('onSave').hidden = true; setStatus('The exhibition could not be opened: ' + e.message); }
+}
+openEditor();
 </script>
 </body>
 </html>
