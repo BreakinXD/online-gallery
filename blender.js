@@ -12,9 +12,37 @@ const BLENDER = (function () {
   const SKY = /^sky/i, THROUGH = /^through/i, WORK = /^(art|work|painting|photo|video|sculpture)[ _.:-]*(.*)$/i;
   const nice = t => t.replace(/_/g, ' ').replace(/\s?\.?\d{3}$/, '').trim();       // Blender adds .001 to names that are used twice
 
+  // ---- Doorways cut through the walls: {x, z, dx, dz, len, y, y2}. A straight passage from x, z in the direction dx, dz, with its floor from height y to y2 ----
+  const WIDE = 2.2, HIGH = 2.7;                              // metres
+  const inside = (o, x, z) => ({t: (x - o.x) * o.dx + (z - o.z) * o.dz, s: (z - o.z) * o.dx - (x - o.x) * o.dz});       // t: how far along the passage, s: how far beside its middle
+  const level = (o, t) => o.y + (o.y2 - o.y) * Math.max(0, Math.min(1, t / o.len));
+  function cut(material, list) {                             // leaves a hole in everything that stands in a passage
+    if (!list.length) return;
+    material.onBeforeCompile = sh => {
+      sh.uniforms.cutA = {value: list.map(o => new THREE.Vector4(o.x, o.z, o.dx, o.dz))}; sh.uniforms.cutB = {value: list.map(o => new THREE.Vector3(o.len, o.y, o.y2))};
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCut;').replace('#include <project_vertex>', '#include <project_vertex>\nvCut = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCut;\nuniform vec4 cutA[' + list.length + '];\nuniform vec3 cutB[' + list.length + '];')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          for (int i = 0; i < ${list.length}; i++) {
+            vec2 p = vCut.xz - cutA[i].xy; float t = dot(p, cutA[i].zw), s = p.y * cutA[i].z - p.x * cutA[i].w, h = vCut.y - mix(cutB[i].y, cutB[i].z, clamp(t / cutB[i].x, 0.0, 1.0));
+            if (t > -0.05 && t < cutB[i].x + 0.05 && abs(s) < ${(WIDE / 2).toFixed(2)} && h > 0.01 && h < ${HIGH.toFixed(2)}) discard;
+          }`);
+    };
+    material.customProgramCacheKey = () => 'cut' + list.length;
+  }
+  function passage(o, material) {                            // the floor, sides and ceiling of a passage
+    const g = new THREE.Group(), T = 0.1, len = o.len + 0.04;
+    [[WIDE + 2 * T, T, 0, 0.004 - T / 2], [WIDE + 2 * T, T, 0, HIGH + T / 2], [T, HIGH, -(WIDE + T) / 2, HIGH / 2], [T, HIGH, (WIDE + T) / 2, HIGH / 2]].forEach(([w, h, x, y]) => {
+      const b = new THREE.BoxGeometry(w, h, len), v = b.attributes.position; b.translate(x, y, 0);
+      for (let i = 0; i < v.count; i++) v.setY(i, v.getY(i) + level(o, len / 2 - 0.02 - v.getZ(i)));
+      b.computeVertexNormals(); g.add(new THREE.Mesh(b, material));
+    });
+    g.position.set(o.x + o.dx * o.len / 2, 0, o.z + o.dz * o.len / 2); g.rotation.y = Math.atan2(-o.dx, -o.dz); return g;
+  }
+
   // ---- Walking: all triangles, sorted into squares of one metre so only the near ones are checked ----
   function ground() {
-    const T = [], cells = new Map(), big = [], key = (i, j) => i * 100003 + j;
+    const T = [], cells = new Map(), big = [], doors = [], key = (i, j) => i * 100003 + j;
     function triangle(a, b, c) {
       const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z, nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
       if (!(l > 1e-9)) return;
@@ -34,10 +62,16 @@ const BLENDER = (function () {
         if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
         const y = u * ay + v * by + w * cy; if (y <= feet + STEP && (best === null || y > best)) best = y;
       }
+      doors.forEach(o => { const q = inside(o, x, z), y = level(o, q.t); if (q.t > -0.1 && q.t < o.len + 0.1 && Math.abs(q.s) <= WIDE / 2 && y <= feet + STEP && (best === null || y > best)) best = y; });
       return best;
     }
     // How far someone who stands here must be moved to be free of the nearest wall. null: nothing is in the way
     function push(x, z, feet) {
+      for (const o of doors) {                               // in a passage only its own sides are in the way
+        const q = inside(o, x, z), room = WIDE / 2 - R; if (q.t < -R || q.t > o.len + R || Math.abs(q.s) > WIDE / 2 || Math.abs(level(o, q.t) - feet) > 1) continue;
+        if (Math.abs(q.s) <= room) return null;
+        if (q.t > 0 && q.t < o.len) { const by = (room - Math.abs(q.s)) * Math.sign(q.s); return {x: -o.dz * by, z: o.dx * by}; }
+      }
       const lo = feet + STEP, hi = feet + TALL; let best = R, out = null;
       for (const n of near(x, z)) {
         const t = T[n]; if (t.y1 <= lo || t.y0 >= hi) continue;
@@ -79,7 +113,7 @@ const BLENDER = (function () {
       const g = mesh.geometry, p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, v = [0, 1, 2].map(() => new THREE.Vector3());
       for (let i = 0; i + 2 < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(p, ix ? ix.getX(i + k) : i + k).applyMatrix4(mesh.matrixWorld)); triangle(...v); }
     }
-    return {add, floor, push, walk, lines, count: () => T.length};
+    return {add, floor, push, walk, lines, open: o => doors.push(o), isOpen: (x, z) => doors.some(o => { const q = inside(o, x, z); return q.t > -0.2 && q.t < o.len + 0.2 && Math.abs(q.s) < WIDE / 2; }), count: () => T.length};
   }
 
   // ---- Reading a file ----
@@ -136,5 +170,5 @@ const BLENDER = (function () {
     }
     return null;
   }
-  return {ground, survey, repaint, spot, STEP};
+  return {ground, survey, repaint, spot, cut, passage, STEP, WIDE, HIGH, R};
 })();
