@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My works</title>
-<link rel="stylesheet" href="account.css?v=9">
+<link rel="stylesheet" href="account.css?v=8">
 </head>
 <body>
 <main>
@@ -24,18 +24,18 @@
       <div class="two"><label>Medium (for example oil on canvas) <input id="medium" maxlength="200"></label><label>Real height in metres (optional) <input id="height" type="number" min="0.05" max="10" step="0.01"></label></div>
       <label>Description <textarea id="about" maxlength="3000"></textarea></label>
       <div class="two"><label>Price (optional) <input id="price" maxlength="100"></label><label>Contact (optional, visitors can see it) <input id="contact" maxlength="200"></label></div>
-      <label class="chk" id="rightsRow"><input id="rights" type="checkbox"><span>I made this work, or I have permission to show it in public.</span></label>
+      <label class="chk" id="rightsRow"><input id="rights" type="checkbox"><span>I made this work, or I have permission to show it in public. See the <a href="rules.html" target="_blank">upload rules</a>.</span></label>
       <div class="bar"><button class="primary" id="save">Upload</button><button type="button" id="cancel">Cancel</button></div>
     </form>
     <div id="list"></div>
   </div>
 </main>
 
-<script src="config.js?v=9"></script>
-<script src="cloud.js?v=9"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=9"></script>
-<script src="account.js?v=9"></script>
+<script src="files.js?v=8"></script>
+<script src="account.js?v=8"></script>
 <script>
 'use strict';
 // Artists keep their works here and send them to exhibitions. An address ending in ?for=code comes from an exhibition that takes works.
@@ -55,21 +55,23 @@ async function list() {
     sb.from('works').select('*').eq('owner', user.id).order('created_at', {ascending: false}),
     sb.from('submissions').select('id,work_id,exhibition_id,exhibition_title,status'),
     sb.rpc('my_storage'), sb.from('limits').select('max_works,max_bytes').single()])).map(must);
+  const away = await sb.rpc('my_hidden');         // works that the gallery has hidden from the competition
   const address = {}, names = [...new Set(rows.map(pathOf))];
   if (names.length) must(await store().createSignedUrls(names, 3600)).forEach(u => { if (u.signedUrl) address[u.path] = u.signedUrl; });
   works = rows;
   $('space').textContent = rows.length + ' of ' + lim.max_works + ' works, ' + Math.round(used / 1e6) + ' of ' + Math.round((size.error ? lim : size.data).max_bytes / 1e6) + ' MB used';
   $('add').disabled = rows.length >= lim.max_works;
-  $('list').replaceChildren(...rows.map(w => card(w, address[pathOf(w)], sent.filter(s => s.work_id === w.id))));
+  $('list').replaceChildren(...rows.map(w => card(w, address[pathOf(w)], sent.filter(s => s.work_id === w.id), (away.data || []).find(h => h.work_id === w.id))));
   if (!rows.length) $('list').append(make('p', {className: 'panel', textContent: 'You have no works yet. Add your first one: an image, a short video or a 3D model, with the text for its label.'}));
 }
-function card(w, url, sent) {
+function card(w, url, sent, away) {
   const btn = (textContent, className, work) => { const b = make('button', {textContent, className}); b.onclick = () => run(b, work); return b; };
   const flat = w.type === '' || w.type === 'photo', state = make('div', {className: 'state'}, [w.artist, w.year, w.medium].filter(Boolean).join(', '));
   sent.forEach(s => {
     state.append(make('br'), 'Sent to "' + s.exhibition_title + '": ' + SENT[s.status] + ' ');
     if (s.status === 'sent') state.append(btn('Take back', 'plain', async () => { must(await sb.from('submissions').delete().eq('id', s.id)); await list(); say('Took "' + w.title + '" back.'); }));
   });
+  if (away) state.append(make('br'), make('b', {textContent: 'The gallery has hidden this work from the competition.' + (away.note ? ' ' + away.note : '')}));
   const buttons = make('div', {className: 'bar'});
   if (invitedTo && !sent.some(s => s.exhibition_id === invitedTo.id)) buttons.append(btn('Send to "' + invitedTo.title + '"', 'primary', async () => { must(await sb.rpc('send_work', {p_code: code, p_work: w.id})); await list(); say('Sent "' + w.title + '". You can see the answer here.'); }));
   buttons.append(btn('Edit label', '', async () => openForm(w)), btn('Delete', 'danger', async () => {

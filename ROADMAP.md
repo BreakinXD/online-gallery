@@ -41,12 +41,12 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 - [x] F0. Minimal online: other visitors appear as stick figures with name tags (peer to peer, up to 12)
 - [x] F1. More: nicer avatars, usernames that are checked, hide visitors, capacity limit per room (about 20)
 - [x] F2. Text chat, invite friends, private rooms
-- [ ] F3. Artist talks and live events
+- [x] F3. Artist talks and live events: one speaker with sound, up to 40 listeners, written questions
 
 ## Phase G: money and safety
 - [ ] G1. Selling art with payments, small percentage for the platform
 - [x] G2. Minimal avatar customization
-- [ ] G3. Reporting, moderation, copyright rules, privacy policy
+- [ ] G3. Reporting, moderation, copyright rules, privacy policy. Built. The copyright and upload rules (`rules.html`) are a draft that the owner still has to approve
 
 ## What we sacrifice, on purpose
 - No real shadows or reflections. Lights are decorative fixtures with a soft glow on the wall, not real lights.

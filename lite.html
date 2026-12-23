@@ -54,11 +54,11 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
 <div id="list"></div>
 <div class="in" id="guestbook" style="display:none"></div>
 
-<script src="support.js?v=9"></script>
-<script src="config.js?v=9"></script>
-<script src="cloud.js?v=9"></script>
-<script src="winners.js?v=9"></script>
-<script src="guestbook.js?v=9"></script>
+<script src="support.js?v=8"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script src="winners.js?v=8"></script>
+<script src="guestbook.js?v=8"></script>
 <script>
 (function () {
   'use strict';
@@ -197,6 +197,11 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
     if (has(a.desc)) add(box, 'p', 'desc', a.desc);
     if (has(a.price)) add(box, 'p', 'small', 'Price: ' + a.price);
     if (has(a.contact)) add(box, 'p', 'small', 'Contact: ' + a.contact);
+    var won = /^winners\/(.+)$/.exec(a.img || ''), file = a.type === 'video' ? a.video : a.type === 'sculpture' ? a.model : a.img;
+    if (won || slug) {                             // this website's own exhibition is not in the database, only the winners that hang in it
+      var rep = add(add(box, 'p', 'small'), 'a', '', 'Report this work'); rep.target = '_blank'; rep.setAttribute('aria-label', 'Report ' + (a.title || 'this work'));
+      rep.href = 'report.html?' + (won ? 'entry=' + encodeURIComponent(won[1]) : 'show=' + encodeURIComponent(slug) + '&work=' + encodeURIComponent(file || '') + '&title=' + encodeURIComponent(a.title || ''));
+    }
   }
 
   var can3D = window.canRun3D ? canRun3D() : true;

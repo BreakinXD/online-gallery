@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report a problem - Online Gallery</title>
+<!-- Reports a gallery, a work or a guestbook message to the gallery owner, who sees them on reports.html.
+     Addresses: ?show=<link name>, with &work=<file>&title=<title> or &comment=<id> or &talk=<id>, or ?entry=<picture> for a work in the weekly competition.
+     The code is old-style on purpose, because lite.html links here from very old browsers. -->
+<link rel="stylesheet" href="account.css?v=8">
+<style>
+#thing{margin-bottom:16px}
+#thing img{display:block;max-width:100%;max-height:260px;margin-top:12px}
+#thing blockquote{margin:8px 0 0;padding:0 0 0 16px;border-left:3px solid #c9c9c4;white-space:pre-line;overflow-wrap:anywhere;word-wrap:break-word}
+</style>
+</head>
+<body>
+<main>
+  <div class="bar head"><h1>Report a problem</h1><a href="index.html">Home</a></div>
+  <p id="msg" role="status">Loading...</p>
+
+  <form class="panel" id="find" style="display:none">
+    <p>To report a guestbook message, open the guestbook and press Report next to the message. To report a gallery or a work in it, paste the link of the gallery here.</p>
+    <label>Link of the gallery <input id="link" autocomplete="off"></label>
+    <button class="primary">Continue</button>
+  </form>
+
+  <form class="panel" id="form" style="display:none">
+    <div id="thing"></div>
+    <label id="whatRow" style="display:none">What do you want to report? <select id="what"></select></label>
+    <div id="picture"></div>
+    <label>What is wrong?
+      <select id="reason">
+        <option value="">Choose...</option>
+        <option value="copyright">It uses someone's work without permission</option>
+        <option value="privacy">It shows a person or private details without permission</option>
+        <option value="hate">Hate, threats or harassment</option>
+        <option value="adult">Sexual or shocking content</option>
+        <option value="illegal">Something illegal or dangerous</option>
+        <option value="spam">Spam or a scam</option>
+        <option value="other">Something else</option>
+      </select></label>
+    <p class="small" id="copyHelp" style="display:none">Say which work is yours, or whose it is, and where the original can be seen. See the <a href="rules.html" target="_blank">upload rules</a>.</p>
+    <label>Describe the problem <span id="detailsHint">(optional)</span> <textarea id="details" maxlength="2000"></textarea></label>
+    <label>Your email address <span id="contactHint">(optional, if you want an answer)</span> <input id="contact" type="text" maxlength="200" autocomplete="email"></label>
+    <p class="small">Only the owner of this website sees your report, and your account if you are logged in. The person you report does not learn who sent it. If a private gallery or a work in it is reported, the owner can look inside that gallery. <a href="privacy.html" target="_blank">Privacy</a></p>
+    <button class="primary" id="send">Send report</button>
+  </form>
+</main>
+
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script>
+(function () {
+  'use strict';
+  var show = CLOUD.show, choices = [], fixed = null;           // choices: what the list offers. fixed: the one thing this address is about
+  function $(id) { return document.getElementById(id); }
+  function on(id, yes) { $(id).style.display = yes ? '' : 'none'; }
+  function text(e, t) { e.innerHTML = ''; e.appendChild(document.createTextNode(t)); }
+  function add(parent, tag, t) { var e = document.createElement(tag); if (t) e.appendChild(document.createTextNode(t)); parent.appendChild(e); return e; }
+  function say(t, bad) { text($('msg'), t); $('msg').className = bad ? 'bad' : ''; }
+  function param(n) { var m = new RegExp('[?&]' + n + '=([^&]*)').exec(location.search); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } }
+  function picture(url) { $('picture').innerHTML = ''; if (url) { var i = add($('picture'), 'img'); i.alt = ''; i.src = url; i.style.maxWidth = '100%'; i.style.maxHeight = '260px'; i.style.marginBottom = '12px'; } }
+  function chosen() { return fixed || choices[+$('what').value]; }
+  function ready() { say(''); on('form', true); }
+
+  function gallery() {
+    var comment = param('comment'), talk = param('talk'), work = param('work'), title = param('title'), named = /[?&]work=/.test(location.search);
+    CLOUD.load(show, function (message, d, files, login) {
+      if (message) {
+        say(message, true);
+        if (login) { var a = add(add($('msg').parentNode, 'p'), 'a', 'Log in'); a.href = 'my.html'; a.onclick = function () { try { localStorage.setItem('gallery-next', 'report.html' + location.search); } catch (e) {} }; }
+        return;
+      }
+      var name = (d.exhibition || {}).title || 'this gallery', art = d.art || [], i, a, file, pick = 0;
+      if (/^[0-9a-f-]{36}$/.test(comment)) {
+        fixed = {p_kind: 'comment', p_comment: comment};
+        add($('thing'), 'b', 'A message in the guestbook of "' + name + '"');
+        CLOUD.comments(CLOUD.showing, '', function (err, g) {
+          for (var j = 0; !err && g && j < g.list.length; j++) if (g.list[j].id === comment) add($('thing'), 'blockquote', g.list[j].name + ': ' + g.list[j].body);
+          ready();
+        });
+        return;
+      }
+      if (/^[0-9a-f-]{36}$/.test(talk)) {
+        fixed = {p_kind: 'talk', p_comment: talk};
+        add($('thing'), 'b', 'A talk in "' + name + '"');
+        CLOUD.ask('gallery_talks', {p_id: CLOUD.showing}, function (err, g) {
+          for (var j = 0; !err && g && j < g.talks.length; j++) if (g.talks[j].id === talk) add($('thing'), 'blockquote', g.talks[j].title + ', with ' + g.talks[j].speaker);
+          ready();
+        });
+        return;
+      }
+      add($('thing'), 'b', 'Gallery: ' + name);
+      choices.push({p_kind: 'gallery', p_slug: show}); add($('what'), 'option', 'The whole gallery').value = '0';
+      for (i = 0; i < art.length; i++) {
+        a = art[i]; file = (a.type === 'video' ? a.video : a.type === 'sculpture' ? a.model : a.img) || '';
+        if (named && !pick && file === work && (a.title || '') === title) pick = choices.length;
+        add($('what'), 'option', 'Work: ' + (a.title || 'Untitled') + (a.artist && a.artist !== '-' ? ', ' + a.artist : '')).value = String(choices.length);
+        choices.push({p_kind: 'work', p_slug: show, p_work: file, p_title: a.title || '', url: a.type === 'video' || a.type === 'sculpture' ? '' : files[file]});
+      }
+      $('what').value = String(pick); $('what').onchange = function () { picture(chosen().url); }; picture(chosen().url);
+      on('whatRow', true); ready();
+    });
+  }
+  function entry(file) {
+    CLOUD.competitionWork(file, function (err, w, url) {
+      if (err) return say('The work could not be loaded. Check your connection and reload the page.', true);
+      if (!w) return say('This work is not on show any more.', true);
+      fixed = {p_kind: 'entry', p_work: file}; add($('thing'), 'b', 'A work in the weekly competition: ' + w.title + ', ' + w.artist); picture(url); ready();
+    });
+  }
+
+  $('find').onsubmit = function (e) {
+    e.preventDefault();
+    var m = /[?&]show=([a-z0-9-]{3,60})/.exec($('link').value);
+    if (m) location.href = 'report.html?show=' + m[1];
+    else say('This is not the link of a gallery. It looks like gallery.html?show=name. The main exhibition of this website has no such link: use the contact on the privacy page.', true);
+  };
+  $('reason').onchange = function () {
+    var r = $('reason').value; on('copyHelp', r === 'copyright');
+    text($('detailsHint'), r === 'copyright' || r === 'other' ? '' : '(optional)'); text($('contactHint'), r === 'copyright' ? '' : '(optional, if you want an answer)');
+  };
+  $('form').onsubmit = function (e) {
+    e.preventDefault();
+    var c = chosen(), r = {p_reason: $('reason').value, p_details: $('details').value, p_contact: $('contact').value}, k;
+    for (k in c) if (k !== 'url' && Object.prototype.hasOwnProperty.call(c, k)) r[k] = c[k];
+    if (!r.p_reason) return say('Choose what is wrong.', true);
+    $('send').disabled = true; say('Sending...');
+    CLOUD.report(r, function (err, d) {
+      $('send').disabled = false;
+      if (err) {
+        say(d && d.code === 'P0001' ? d.message : d && /^PGRST20/.test(d.code) ? 'Reports are not set up on this site yet. Use the contact on the privacy page.' : 'Your report could not be sent. Check your connection and try again.', true);
+        return $('msg').scrollIntoView();
+      }
+      on('form', false); say('Thank you. Your report was sent, and the owner of this website will look at it.'); $('msg').scrollIntoView();
+    });
+  };
+
+  if (!CLOUD.on) say('Accounts are not connected on this site yet.');
+  else if (param('entry')) entry(param('entry'));
+  else if (show) gallery();
+  else { say(''); on('find', true); }
+})();
+</script>
+</body>
+</html>

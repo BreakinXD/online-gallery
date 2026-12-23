@@ -91,6 +91,20 @@ var CLOUD = (function () {
     removeComment: function (id, done) { token(function (t) { post('/rest/v1/rpc/remove_comment', {p_id: id}, t, done); }); },
     // Talks. done(error, answer), like the guestbook. Every function of the database that has to do with talks can be asked this way
     ask: function (name, body, done) { token(function (t) { post('/rest/v1/rpc/' + name, body, t, done); }); },
+    // Reporting a problem, see report.html. r: the parameters of report_problem in schema.sql. done(error, answer), like the guestbook
+    report: function (r, done) { token(function (t) { post('/rest/v1/rpc/report_problem', r, t, done); }); },
+    // One work in the voting, or a winner, by the name of its picture. done(error, work or null, address of the picture)
+    competitionWork: function (file, done) {
+      post('/rest/v1/rpc/competition_state', {}, '', function (err, s) {
+        var all = [], i, w = null;
+        if (err || !s) return done(err || new Error('No answer'));
+        if (s.voting) all = all.concat(s.voting.works);
+        for (i = 0; i < s.results.length; i++) all = all.concat(s.results[i].works);
+        for (i = 0; i < all.length; i++) if (all[i].file === file) w = all[i];
+        if (!w) return done(null, null);
+        sign('works', 'gallery-winners', [file], '', function (e2, map) { done(null, w, e2 ? '' : map[file]); });
+      });
+    },
     // done({id of the gallery: address of its picture})
     covers: function (cards, done) {
       var names = [], i, secret = false;
@@ -106,17 +120,19 @@ var CLOUD = (function () {
     load: function (slug, done) {
       var failed = 'The exhibition could not be loaded. Check your connection and reload the page.';
       if (!base || !key) return done('Online exhibitions are not set up on this site yet.');
-      function ask(who) { post('/rest/v1/rpc/get_exhibition', {p_slug: slug}, who, function (err, s) {
+      var review = param('review') === '1';       // the gallery owner looks at something that was reported, see reports.html
+      function ask(who) { post('/rest/v1/rpc/get_exhibition', review ? {p_slug: slug, p_review: true} : {p_slug: slug}, who, function (err, s) {
         if (err) return done(failed);
         if (s && s.status === 'private') {
           if (who) return done('This gallery is private, and the account you are logged in with is not invited. Ask the person who sent the link to invite your email address.');
           return token(function (t) { if (t) ask(t); else done('This gallery is private. Log in with the email address that was invited.', null, null, true); });
         }
         if (!s) return done('There is no exhibition at this address. Check the link, or ask the person who sent it.');
+        if (s.status === 'hidden') return done('This gallery is not available at the moment, because Online Gallery has taken it down.');
         if (s.status === 'soon') return done('"' + s.title + '" opens on ' + when(s.opens_at) + '.');
         if (s.status !== 'open') return done('"' + s.title + '" closed on ' + when(s.closes_at) + '.');
         CLOUD.showing = s.id;                     // for the guestbook
-        CLOUD.secret = !!who;                     // only for invited accounts
+        CLOUD.secret = !!who && !review;                     // only for invited accounts
         CLOUD.room = 'show-' + s.id;              // where visitors of this exhibition meet. The id of a private one is only known to its guests
         addresses(s, who, function (e2, map) {
           if (e2) return done(failed);
@@ -124,7 +140,7 @@ var CLOUD = (function () {
           done(null, s.data, map);
         });
       }); }
-      ask('');
+      if (review) token(ask); else ask('');
     }
   };
 })();

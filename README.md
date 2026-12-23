@@ -14,8 +14,12 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `GLTFLoader.js`: loads 3D models
 - `net.js`: connects visitors to each other (loaded only when someone enters)
 - `visitors.js`: visitor names, looks and figures, the groups of 20, the chat and the friend rooms, used by `gallery.html`
+- `talks.js`: planning talks (`my.html`), and speaking and listening (`gallery.html`)
 - `my.html`: log in, and see, publish and delete your online exhibitions
 - `privacy.html`: the privacy policy, which Google log in requires. Keep it true when the site starts keeping something new
+- `report.html`: where visitors report a gallery, a work or a guestbook message
+- `reports.html`: where the gallery owner sees the reports, and hides things or shows them again
+- `rules.html`: the copyright and upload rules. Still a draft: remove the box at the top when the text is approved
 - `works.html`: where artists upload their works and send them to an exhibition
 - `compete.html`: the weekly competition: enter, vote, judge, see the winners, and run it
 - `winners.js`: hangs the competition's winners in the main gallery
@@ -28,7 +32,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `account.js` or `account.css`: raise the number in `?v=9` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `talks.js`, `account.js` or `account.css`: raise the number in `?v=8` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 
@@ -37,6 +41,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - M: show or hide the map. N: turn the music off and on.
 - O: see who is here, hide someone, or change your look. V: hide or show all other visitors.
 - T: chat with the other visitors. Esc closes the chat.
+- L: listen to a talk, or free the mouse to use its buttons.
 
 ## Using the editor
 
@@ -175,6 +180,29 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - Votes are secret until the round is counted. After that the winners' numbers are public, and other artists only see their own.
 - You see new works before the voting starts, and can take out what does not belong there, also later.
 - An artist who deletes a work also takes it out of the competition and the main gallery.
+
+**Talks**
+
+- Press **Talks** at a published exhibition on `my.html`, and give the talk a title, a speaker, a time and a length. Visitors see it on the start screen, on the simple version, and (public galleries only, up to 14 days ahead) on the home screen.
+- To speak, open the gallery while logged in and enter. From half an hour before the time, a panel shows **Start the talk**. The exhibition's maker can speak, and also the account with the speaker's email address, if you filled one in. In a private gallery that address must be on the guest list too.
+- The microphone is off until the speaker presses **Turn the microphone on**, and pressing again lets go of it. The music and videos become quiet while the speaker talks. Speakers should wear headphones or keep their own music off.
+- Visitors press **Listen** (or L). They hear the speaker everywhere in the gallery, in every group of 20 and in private rooms, and see the speaker's figure. They can send the speaker written questions that only the speaker sees. Listeners cannot speak.
+- **At most 40 people listen at the same time** (`MOST` in `talks.js`), because the speaker's browser sends the sound to each listener itself. That takes about 2 Mbit/s of upload for 40 people. On a weak computer or a slow connection fewer people will fit. Listening is light.
+- Talks are not recorded. The simple version announces them but cannot play them.
+- Some strict networks (offices, schools, some mobile networks) block direct connections. Those visitors read that the speaker could not be reached. A paid or free-tier relay service would solve that and allow larger audiences.
+- This website's own exhibition (`exhibition.json`) cannot have talks, only exhibitions that were published online.
+
+**Reports and hiding**
+
+- Everyone can report a gallery, a work, a talk or a guestbook message, also without an account: with **Report** in the guestbook, on the label of a work (3D and simple version), at a talk, and on the competition page.
+- As the gallery owner you see the reports on `reports.html`. `my.html` shows how many are waiting. No email is sent, so look there now and then.
+- **Hide** takes a work, a talk or a message off show, and ends a talk that is going on, and **Take the gallery down** a whole gallery. Nothing is deleted, and **Show again** brings it back. The maker sees on `my.html` or `works.html` that it is hidden, with your message if you wrote one, but not who reported it.
+- Hiding a picture also hides the gallery's picture on the home screen, because that may show the same work. Its maker can choose another one.
+- A hidden work stays hidden when its maker publishes again. Someone who uploads a changed copy, or makes a new exhibition with it, gets around that: take the gallery down, or remove the approval under **People**.
+- You can look inside a private gallery only while the gallery or a work in it has an open report or is hidden.
+- This website's own exhibition (`exhibition.json`) cannot be reported or hidden, except for the weekly winners in it. Change it in the editor.
+- The chat between visitors is not stored, so you cannot see, remove or ban anything there.
+- Against floods of reports there are limits per hour, in the `report_settings` table in Supabase.
 
 **Good to know**
 

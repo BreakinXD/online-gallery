@@ -81,7 +81,7 @@ const TALKS = (function () {
       while (!off) {
         try {
           const list = await ask('talk_door', {p_run: run}); bad = 0; if (off) return;
-          if (!list) { close(); return o.over('This talk was ended, or it goes on in another tab.'); }
+          if (!list) { close(); return o.over('This talk was ended, or taken over by another tab.'); }
           list.forEach(k => { if (!known.has(k.id)) { known.add(k.id); letIn(k).catch(() => {}); } });
         } catch (e) { if (++bad === 3) o.changed('The connection to the gallery is gone. People who are listening still hear you, but nobody new can join until it is back.'); }
         await wait(bad ? 5000 : 2000);
@@ -160,6 +160,7 @@ const TALKS = (function () {
     const box = document.getElementById('talk'); let talks = [], ahead = 0, voice = null, stage = null, closed = '', bad = '', asking = false, sure = false, busy = false, questions = [], timer = 0, current = null, drawn = '';
     const now = () => Date.now() + ahead, starts = t => new Date(t.starts_at).getTime(), soon = t => starts(t) - now() < 30 * 60000;
     const btn = (textContent, className, onclick) => make('button', {type: 'button', textContent, className: 'pb ' + (className || ''), onclick});
+    const report = t => make('a', {href: 'report.html?show=' + encodeURIComponent(CLOUD.show) + '&talk=' + t.id, target: '_blank', textContent: 'Report this talk'});
     // What the bar is about: my own talk first, then a talk that is on, then one that starts within the hour
     const pick = () => talks.find(t => t.may_speak && soon(t) && !t.live) || talks.find(t => t.live) || talks.find(t => starts(t) - now() < 3600000);
     const music = () => o.quiet(stage && stage.mic ? 0 : voice && voice.mic ? 0.12 : 1);
@@ -198,7 +199,7 @@ const TALKS = (function () {
       } else if (voice) {
         rows.push(p(voice.state !== 'on' ? 'Connecting you to ' + t.speaker + '...' : voice.mic ? 'You are listening to ' + t.speaker + '.' : 'You are connected. ' + t.speaker + ' has the microphone off at the moment.'));
         if (voice.state === 'on') { add('go', btn('Go to the speaker', '', () => { if (voice && voice.at) o.go(voice.at.x, voice.at.z); })); add('ask', btn('Ask a question', '', () => { asking = !asking; bad = ''; draw(true); const i = box.querySelector('input'); if (i) i.focus(); })); }
-        add('leave', btn('Stop listening', '', () => voice.leave()));
+        add('leave', btn('Stop listening', '', () => voice.leave())); if (!t.may_speak) { const a = report(t); a.className = 'q'; bs.append(a); }
       } else if (t.may_speak && soon(t)) {
         rows.push(p('Your talk ' + name + (t.live ? ' is on in another tab, or was interrupted.' : starts(t) > now() ? ' starts at ' + clock(t.starts_at) + '.' : ' can start.')), p('Visitors can join when you start. Your microphone stays off until you turn it on.', 'q'));
         const b = btn(busy ? 'Starting...' : t.live ? 'Continue here' : 'Start the talk', 'on', () => start(t)); b.disabled = busy; add('start', b);
@@ -231,17 +232,18 @@ const TALKS = (function () {
       list.replaceChildren(...talks.slice(0, 3).map(t => {
         const d = make('div', {}, make('b', {textContent: t.live ? 'A talk is on now: ' + t.title : 'Talk ' + when(t.starts_at) + ': ' + t.title}), 'With ' + t.speaker + (t.live ? '. Enter the gallery and press Listen.' : ', about ' + t.minutes + ' minutes. You can listen here in the gallery.'));
         if (t.about) d.append(make('p', {textContent: t.about}));
+        if (!t.may_speak) d.append(make('p', {}, report(t)));
         return d;
       }));
       if (talks.length && !CLOUD.loggedIn()) { const a = make('a', {href: 'my.html', textContent: 'Log in', onclick: () => { try { localStorage.setItem('gallery-next', o.page); } catch (e) {} }}); list.append(make('p', {}, 'Are you the speaker? ', a, ' first.')); }
     }
-    async function look() {                     // asks more often when a talk is about to start
+    async function look() {                     // asks more often once the speaker can start, which is half an hour before the time
       clearTimeout(timer); let next = 300000;
       if (!document.hidden) try {
         const d = await ask('gallery_talks', {p_id: o.id}); clearTimeout(timer);
-        if (d) { ahead = new Date(d.now) - Date.now(); talks = d.talks; announce(); draw(true); }
+        if (d) { ahead = new Date(d.now) - Date.now(); talks = d.talks.filter(t => !t.hidden); announce(); draw(true); }
       } catch (e) { if (/^PGRST20/.test(e.code)) return; }          // the database does not have talks yet
-      talks.forEach(t => { const left = starts(t) - now(); next = Math.min(next, t.live ? 60000 : left < 120000 ? 20000 : Math.max(20000, left - 60000)); });
+      talks.forEach(t => { const left = starts(t) - now(); next = Math.min(next, t.live ? 60000 : left < 1800000 ? 20000 : left - 1800000); });
       timer = setTimeout(look, next);
     }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
@@ -274,7 +276,7 @@ const TALKS = (function () {
       list.replaceChildren(...(d ? d.talks : []).map(t => {
         const edit = make('button', {type: 'button', textContent: 'Change', onclick: () => { fill(t); title.focus(); }}), del = make('button', {type: 'button', className: 'danger', textContent: 'Delete'}); let sure = false;
         del.onclick = () => { if (!sure) { sure = true; del.textContent = 'Delete for good?'; return; } work(del, async () => { await ask('remove_talk', {p_talk: t.id}); if (editing && editing.id === t.id) fill(null); await load(); note.textContent = 'The talk is deleted.'; }); };
-        return make('div', {className: 'bar row'}, make('span', {}, t.title, make('br'), make('span', {className: 'small', textContent: (t.live ? 'On now' : CLOUD.when(t.starts_at)) + ', ' + t.speaker + (t.speaker_email ? ' (' + t.speaker_email + ')' : '')})), make('span', {className: 'bar'}, edit, del));
+        return make('div', {className: 'bar row'}, make('span', {}, t.title, make('br'), make('span', {className: 'small', textContent: (t.hidden ? 'Hidden by the gallery owner. ' : '') + (t.live ? 'On now' : CLOUD.when(t.starts_at)) + ', ' + t.speaker + (t.speaker_email ? ' (' + t.speaker_email + ')' : '')})), make('span', {className: 'bar'}, edit, del));
       }));
       if (!list.children.length) list.append(make('p', {className: 'small', textContent: 'No talks are planned.'}));
     }

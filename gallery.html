@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js?v=9"></script>
+<script src="support.js?v=8"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -30,6 +30,8 @@ canvas{display:block;touch-action:none}
 #info dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:16px 0 0;padding-top:14px;border-top:1px solid #d6d6d2;font-size:15px}
 #info dt{color:#5b5b60}
 #info dd{margin:0}
+#report{margin:14px 0 0!important;font-size:13px!important}
+#report a{color:#5b5b60}
 #close{position:absolute;top:10px;right:12px;width:36px;height:36px;border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:#1d1d1f}
 #pad{display:none;position:fixed;left:16px;bottom:24px;z-index:2;flex-direction:column;gap:10px}
 #pad button{width:60px;height:60px;border:0;border-radius:50%;background:rgba(255,255,255,.75);font-size:22px;touch-action:none}
@@ -158,6 +160,7 @@ canvas{display:block;touch-action:none}
   <p class="med" id="medium"></p>
   <p id="desc"></p>
   <dl><dt>Price</dt><dd id="price"></dd><dt>Contact</dt><dd id="contact"></dd></dl>
+  <p id="report" hidden><a target="_blank">Report this work</a></p>
 </aside>
 
 <aside id="people" hidden role="dialog" aria-labelledby="pTitle">
@@ -189,12 +192,12 @@ canvas{display:block;touch-action:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="config.js?v=9"></script>
-<script src="cloud.js?v=9"></script>
-<script src="winners.js?v=9"></script>
-<script src="guestbook.js?v=9"></script>
-<script src="visitors.js?v=9"></script>
-<script src="talks.js?v=9"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script src="winners.js?v=8"></script>
+<script src="guestbook.js?v=8"></script>
+<script src="visitors.js?v=8"></script>
+<script src="talks.js?v=8"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -618,6 +621,9 @@ function pick(x, y) { ray.setFromCamera({x, y}, cam); const h = ray.intersectObj
 function openInfo(a) {
   if (document.exitPointerLock) document.exitPointerLock();
   for (const k of ['title', 'artist', 'year', 'medium', 'desc', 'price', 'contact']) $(k).textContent = a[k];
+  const won = /^winners\/(.+)$/.exec(a.img || ''), file = a.type === 'video' ? a.video : a.type === 'sculpture' ? a.model : a.img;      // like in lite.html
+  $('report').hidden = !won && !SHOW;
+  $('report').firstElementChild.href = 'report.html?' + (won ? 'entry=' + encodeURIComponent(won[1]) : 'show=' + encodeURIComponent(SHOW) + '&work=' + encodeURIComponent(file || '') + '&title=' + encodeURIComponent(a.title || ''));
   $('info').hidden = false; infoOpen = true;
 }
 function closeInfo() { $('info').hidden = true; infoOpen = false; }

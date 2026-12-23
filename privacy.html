@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy - Online Gallery</title>
-<link rel="stylesheet" href="account.css?v=9">
+<link rel="stylesheet" href="account.css?v=8">
 <style>h2{margin:28px 0 8px}li{margin-bottom:6px}</style>
 </head>
 <body>
@@ -21,16 +21,23 @@
     <li>If you ask to publish: when you asked, the gallery size you asked for or have, and its last day.</li>
     <li>If you take part in the weekly competition: the works you enter, your votes, and your scores if you are in the jury. While a vote is running we also keep a scrambled fingerprint of your internet address and your email address in a simplified form, to find fake accounts. Both are erased when the votes are counted.</li>
     <li>What you write in a guestbook: the name you type, your message and the date, connected to your account.</li>
+    <li>The talks you plan, with the name and, if you fill it in, the email address of the speaker. Visitors never see that address.</li>
+    <li>If something of yours is hidden after a report: what was hidden, when, and the message to you about it.</li>
   </ul>
 
+  <h2>What we keep when you report something</h2>
+  <p>What you reported, with a copy of the title or of the guestbook message, the reason and description, the date, your account if you are logged in, and your email address if you type it. If you are not logged in we also keep a scrambled fingerprint of your internet address, to stop floods of reports. It is erased the first time someone sends or looks at reports after one day has passed. Finished reports are deleted when the owner opens the reports page after 180 days, unless what they are about is still hidden. If the thing you reported is deleted, its reports are deleted too.</p>
+
   <h2>What we use it for</h2>
-  <p>To log you in, to keep your exhibitions and works in your account, and to show private galleries to the people who were invited. We do not sell your information, and we do not use it for advertising.</p>
+  <p>To log you in, to keep your exhibitions and works in your account, to show private galleries to the people who were invited, and to act on reports. We do not sell your information, and we do not use it for advertising.</p>
 
   <h2>Who can see it</h2>
   <ul>
     <li>The gallery owner sees the email addresses of accounts, to decide who may publish.</li>
     <li>What you publish can be seen by everyone, or only by the people you invite if you make it private. Works you send to an exhibition can be seen by the person who makes it. Your email address is not shown to visitors.</li>
     <li>Everyone who can visit a gallery can read its guestbook, without logging in if the gallery is public. They see the name you typed, your message and the date, not your email address. You can remove your own messages while the gallery is open. The person who made the gallery and the owner of this website can remove any message there.</li>
+    <li>Only the owner of this website sees reports, with the account and email address of the person who sent them. The person who was reported is not told who it was.</li>
+    <li>If a private gallery, or a work in it, is reported or hidden, the owner of this website can look inside that gallery to decide about it.</li>
     <li>Works in the weekly competition can be seen by everyone during the voting, and winners also after it, on the competition page and in the main gallery. The gallery owner sees who entered a work and who voted, but not what they voted for.</li>
     <li>Accounts and saved files are stored by Supabase. The website is hosted by GitHub Pages, and part of its code is loaded from Cloudflare. These companies handle technical data, such as your internet address, to deliver the site.</li>
   </ul>
@@ -38,6 +45,8 @@
   <h2>When you walk through a gallery</h2>
   <p>Other visitors see the name you type, the look you choose for your figure, and where you are standing. Browsers connect to each other directly, with the help of public connection servers, so those servers and other visitors can technically learn your internet address. We do not store that name, your look or your movements.</p>
   <p>Chat messages go directly from your browser to the other visitors in the same room. Everyone there can read them and could copy them. We do not store them and we do not check them, so do not share private details. You can hide a person or turn the chat off.</p>
+
+  <p>If you listen to a talk, the speaker's browser connects directly to yours, so you and the speaker can technically learn each other's internet address. To set this up, both addresses pass through our database. They are normally erased within a minute, and at the latest when the next talk starts. The speaker's voice goes straight to the listeners. We do not store or record it, but a listener could. Questions you send go only to the speaker, with your visitor name, and are not stored. The microphone is only used for the person who gives the talk, and only after they press the button for it.</p>
 
   <h2>What stays in your browser</h2>
   <p>Your browser remembers that you are logged in, the visitor name you typed, the look of your figure, your quality setting, whether you turned the chat off, and unsaved drafts. We do not use advertising or tracking cookies.</p>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weekly competition</title>
-<link rel="stylesheet" href="account.css?v=9">
+<link rel="stylesheet" href="account.css?v=8">
 <style>
 main{max-width:1080px}
 section{margin-bottom:48px}
@@ -75,10 +75,10 @@ section>h2{margin-bottom:6px}
 </main>
 <dialog id="big"><img id="bigImg" alt=""><h2 id="bigTitle"></h2><p class="small" id="bigBy"></p><p id="bigAbout" style="white-space:pre-line"></p><button id="bigClose">Close</button></dialog>
 
-<script src="config.js?v=9"></script>
-<script src="cloud.js?v=9"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
 <script src="supabase.js"></script>
-<script src="account.js?v=9"></script>
+<script src="account.js?v=8"></script>
 <script>
 'use strict';
 // The weekly competition. The rules and the counting are in supabase/schema.sql, this page only shows them and sends votes, scores and entries.
@@ -96,6 +96,7 @@ function picture(w) {
   b.onclick = () => { $('bigImg').src = address[w.file] || ''; $('bigImg').alt = w.title; $('bigTitle').textContent = w.title; $('bigBy').textContent = by(w); $('bigAbout').textContent = w.about || ''; $('big').showModal(); };
   return b;
 }
+const reportLink = w => w.mine ? '' : make('a', {className: 'small', href: 'report.html?entry=' + encodeURIComponent(w.file), target: '_blank', textContent: 'Report', ariaLabel: 'Report ' + w.title});
 $('bigClose').onclick = () => $('big').close();
 $('big').onclick = e => { if (e.target === $('big')) $('big').close(); };
 
@@ -131,6 +132,7 @@ function drawVotes() {
       setTimeout(() => { if (!w.voted && !left()) b.disabled = true; }, 0);
       item.append(b);
     }
+    item.append(reportLink(w));
     return item;
   }));
 }
@@ -166,7 +168,7 @@ function drawResults() {
   $('resultList').replaceChildren(...state.results.map(r => {
     const who = !r.works.length ? 'Nobody won this round.' : [r.voters ? many(r.voters, 'visitor') : '', r.judges ? many(r.judges, 'judge') : ''].filter(Boolean).join(' and ') + ' voted.';
     return make('div', {style: 'margin-top:20px'}, make('b', {textContent: 'Round ' + r.round + ', ended on ' + when(r.ended)}), make('div', {className: 'small', textContent: who}),
-      make('div', {className: 'wall'}, ...r.works.map(w => make('div', {className: 'item'}, picture(w), make('b', {textContent: w.place + '. ' + w.title}), make('span', {className: 'small'}, by(w), make('br'), w.points + ' points: ' + many(w.votes, 'vote') + (+w.jury ? ', jury ' + w.jury + ' of 10' : ''))))));
+      make('div', {className: 'wall'}, ...r.works.map(w => make('div', {className: 'item'}, picture(w), make('b', {textContent: w.place + '. ' + w.title}), make('span', {className: 'small'}, by(w), make('br'), w.points + ' points: ' + many(w.votes, 'vote') + (+w.jury ? ', jury ' + w.jury + ' of 10' : '')), reportLink(w)))));
   }));
 }
 

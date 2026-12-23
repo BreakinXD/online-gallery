@@ -1,4 +1,4 @@
--- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks, weekly competition, gallery sizes, talks).
+-- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks, weekly competition, gallery sizes, reports, talks).
 -- In Supabase: SQL Editor > New query > paste this whole file > Run. It is safe to run again after an update.
 -- Create your own account on my.html before you run it: the first account becomes the gallery owner. The result at the end shows who that is.
 
@@ -140,6 +140,85 @@ create table if not exists public.comments (
 create index if not exists comments_exhibition on public.comments (exhibition_id, created_at desc);
 create index if not exists comments_author on public.comments (author, created_at);
 
+-- ---- Talks in a gallery, see further down ----
+create table if not exists public.talks (
+  id uuid primary key default gen_random_uuid(),
+  exhibition_id uuid not null references public.exhibitions (id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 120),
+  speaker text not null check (char_length(speaker) between 1 and 60),
+  speaker_email text check (speaker_email = lower(speaker_email) and speaker_email ~ '^[^@[:space:]]+@[^@[:space:]]+$' and char_length(speaker_email) <= 254),   -- this account may speak too, besides the gallery's maker
+  about text not null default '' check (char_length(about) <= 600),
+  starts_at timestamptz not null,
+  minutes int not null default 45 check (minutes between 5 and 240),
+  run uuid,                                                   -- the browser tab that is speaking
+  live_by uuid references auth.users (id) on delete set null,
+  live_seen timestamptz,                                      -- when that tab last said it is still there
+  ended_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists talks_exhibition on public.talks (exhibition_id, starts_at);
+create index if not exists talks_starts on public.talks (starts_at);
+-- A listener's note waits here for a few seconds until the speaker's browser answers. Both notes contain internet addresses, so they are erased right away.
+create table if not exists public.talk_knocks (
+  id uuid primary key default gen_random_uuid(),
+  talk_id uuid not null references public.talks (id) on delete cascade,
+  run uuid not null,
+  network text,
+  offer text not null check (char_length(offer) <= 12000),
+  answer text check (char_length(answer) <= 12000),
+  created_at timestamptz not null default now()
+);
+create index if not exists talk_knocks_run on public.talk_knocks (run, created_at);
+alter table public.talks enable row level security;                  -- no rules for these two: only the functions below can read or change them
+alter table public.talk_knocks enable row level security;
+revoke all on public.talks, public.talk_knocks from anon, authenticated;
+
+-- ---- Reports, and what the gallery owner has hidden because of them (reports.html). Hiding never deletes anything, so it can be undone. ----
+-- A target is 'gallery:<exhibition>', 'work:<exhibition>/<stored file>' (a work that hangs in a gallery), 'comment:<guestbook entry>', 'talk:<talk>' or 'entry:<work>' (a work in the weekly competition).
+create table if not exists public.reports (
+  id uuid primary key default gen_random_uuid(),
+  target text not null,
+  exhibition_id uuid references public.exhibitions (id) on delete cascade,      -- something that is deleted takes its reports with it
+  comment_id uuid references public.comments (id) on delete cascade,
+  work_id uuid references public.works (id) on delete cascade,
+  title text not null,                                        -- what was reported: the title, or the text of the message
+  reason text not null check (reason in ('copyright', 'privacy', 'hate', 'adult', 'illegal', 'spam', 'other')),
+  details text not null default '' check (char_length(details) <= 2000),
+  contact text not null default '' check (char_length(contact) <= 200),
+  reporter uuid references auth.users (id) on delete set null,                    -- empty: reported without logging in
+  network text,                                               -- a fingerprint of the internet address, against floods of reports. Erased after a day
+  state text not null default 'open' check (state in ('open', 'hidden', 'kept')),
+  created_at timestamptz not null default now(),
+  closed_at timestamptz
+);
+create index if not exists reports_target on public.reports (target);
+create index if not exists reports_exhibition on public.reports (exhibition_id);
+create index if not exists reports_time on public.reports (created_at);
+create table if not exists public.hidden (
+  id uuid primary key default gen_random_uuid(),
+  target text not null,
+  exhibition_id uuid references public.exhibitions (id) on delete cascade,
+  comment_id uuid references public.comments (id) on delete cascade,
+  work_id uuid references public.works (id) on delete cascade,
+  title text not null,
+  file text,                                                  -- the stored file of a work that hangs in a gallery
+  cover text,                                                 -- the gallery's picture on the home screen at that moment, because it may show the same work
+  note text not null default '' check (char_length(note) <= 500),                -- the person whose gallery, work or message it is can read this
+  created_at timestamptz not null default now(),
+  undone_at timestamptz                                       -- filled in: on show again
+);
+create unique index if not exists hidden_now on public.hidden (target) where undone_at is null;
+create index if not exists hidden_exhibition on public.hidden (exhibition_id) where undone_at is null;
+create table if not exists public.report_settings (
+  id boolean primary key default true check (id),            -- there is only ever one row
+  per_account int not null default 10,                       -- reports an hour from one account
+  per_network int not null default 5,                        -- and without logging in, from one internet connection
+  without_account int not null default 30,                   -- and from everyone who is not logged in together
+  keep_days int not null default 180,                        -- finished reports are deleted after this
+  salt uuid not null default gen_random_uuid()
+);
+insert into public.report_settings default values on conflict do nothing;
+
 create or replace function public.set_updated_at() returns trigger language plpgsql set search_path = '' as $$
 begin new.updated_at := clock_timestamp(); return new; end $$;
 drop trigger if exists exhibitions_updated on public.exhibitions;
@@ -181,10 +260,15 @@ create or replace function public.may_visit(p_id uuid) returns boolean language 
   select exists (select 1 from public.publications p where p.exhibition_id = p_id and not p.private) or public.owns_exhibition(p_id::text)
     or exists (select 1 from public.guests g join auth.users u on lower(u.email) = g.email where g.exhibition_id = p_id and u.id = auth.uid() and u.email_confirmed_at is not null)
 $$;
+create or replace function public.is_hidden(p_target text) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.hidden h where h.target = p_target and h.undone_at is null)
+$$;
 create or replace function public.file_is_on_show(p_name text) returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.publications p join public.exhibitions e on e.id = p.exhibition_id
     where p.exhibition_id::text = split_part(p_name, '/', 1) and public.may_publish(e.owner) and public.is_open(p.opens_at, p.closes_at) and public.may_visit(p.exhibition_id)
+      and not public.is_hidden('gallery:' || p.exhibition_id)
+      and not exists (select 1 from public.hidden h where h.exhibition_id = p.exhibition_id and h.undone_at is null and split_part(p_name, '/', 2) in (h.file, h.cover))
       and (p.cover = split_part(p_name, '/', 2) or exists (select 1 from jsonb_each_text(p.files) f where f.value = split_part(p_name, '/', 2))))
 $$;
 
@@ -205,7 +289,7 @@ $$;
 -- Is this gallery published and open, and may this visitor see it? The same rules as for its files.
 create or replace function public.can_see_gallery(p_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.publications p join public.exhibitions e on e.id = p.exhibition_id
-    where p.exhibition_id = p_id and public.may_publish(e.owner) and public.is_open(p.opens_at, p.closes_at) and public.may_visit(p_id))
+    where p.exhibition_id = p_id and public.may_publish(e.owner) and public.is_open(p.opens_at, p.closes_at) and public.may_visit(p_id) and not public.is_hidden('gallery:' || p_id))
 $$;
 
 -- ---- Who can do what ----
@@ -218,8 +302,11 @@ alter table public.works enable row level security;
 alter table public.invitations enable row level security;
 alter table public.submissions enable row level security;
 alter table public.guests enable row level security;
-alter table public.comments enable row level security;                -- no rules: only the functions below can read or change it
-revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.plans, public.works, public.invitations, public.submissions, public.guests, public.comments from anon, authenticated;
+alter table public.comments enable row level security;                -- no rules for this and the next three: only the functions below can read or change them
+alter table public.reports enable row level security;
+alter table public.hidden enable row level security;
+alter table public.report_settings enable row level security;
+revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.plans, public.works, public.invitations, public.submissions, public.guests, public.comments, public.reports, public.hidden, public.report_settings from anon, authenticated;
 grant select on public.limits to authenticated;
 grant select, delete on public.exhibitions to authenticated;
 grant insert (title, data, files), update (title, data, files) on public.exhibitions to authenticated;
@@ -366,12 +453,12 @@ end $$;
 -- ---- The home screen: the main gallery, all other public galleries (24 at a time), and the private ones you are invited to. ----
 create or replace function public.gallery_card(p public.publications) returns json language sql stable set search_path = '' as $$
   select json_build_object('id', p.exhibition_id, 'slug', p.slug, 'title', p.title, 'subtitle', left(p.data -> 'exhibition' ->> 'subtitle', 200), 'host', p.host,
-    'cover', p.cover, 'works', p.works, 'rooms', p.rooms, 'opens_at', p.opens_at, 'closes_at', p.closes_at)
+    'cover', case when not exists (select 1 from public.hidden h where h.exhibition_id = p.exhibition_id and h.undone_at is null and h.cover = p.cover) then p.cover end, 'works', p.works, 'rooms', p.rooms, 'opens_at', p.opens_at, 'closes_at', p.closes_at)
 $$;
 create or replace function public.list_galleries(p_offset int default 0) returns json language sql stable security definer set search_path = '' as $$
   with open as (
     select p.exhibition_id, p.is_main, p.published_at from public.publications p join public.exhibitions e on e.id = p.exhibition_id
-    where not p.private and public.is_open(p.opens_at, p.closes_at) and public.may_publish(e.owner)
+    where not p.private and public.is_open(p.opens_at, p.closes_at) and public.may_publish(e.owner) and not public.is_hidden('gallery:' || p.exhibition_id)
   ), page as (
     select o.exhibition_id, row_number() over (order by o.published_at desc, o.exhibition_id) as n from open o where not o.is_main
     order by n limit 25 offset greatest(p_offset, 0)
@@ -383,7 +470,7 @@ create or replace function public.list_galleries(p_offset int default 0) returns
 $$;
 create or replace function public.list_private_galleries() returns json language sql stable security definer set search_path = '' as $$
   select coalesce(json_agg(public.gallery_card(p) order by p.published_at desc), '[]') from public.publications p join public.exhibitions e on e.id = p.exhibition_id
-  where p.private and (p.closes_at is null or p.closes_at > now()) and public.may_publish(e.owner) and public.may_visit(p.exhibition_id)
+  where p.private and (p.closes_at is null or p.closes_at > now()) and public.may_publish(e.owner) and public.may_visit(p.exhibition_id) and not public.is_hidden('gallery:' || p.exhibition_id)
 $$;
 create or replace function public.set_main_gallery(p_id uuid) returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -395,12 +482,37 @@ begin
 end $$;
 
 -- ---- One exhibition by its link. The content is left out unless it is open, and strangers learn nothing about a private one. ----
-create or replace function public.get_exhibition(p_slug text) returns json language sql stable security definer set search_path = '' as $$
-  select case when not public.may_visit(p.exhibition_id) then json_build_object('status', 'private')
+-- What a reported or hidden work is called in this database: its stored file, or a fingerprint of its label when it has no file
+create or replace function public.work_key(p_art json, p_files jsonb) returns text language sql immutable set search_path = '' as $$
+  select coalesce(p_files ->> case p_art ->> 'type' when 'video' then p_art ->> 'video' when 'sculpture' then p_art ->> 'model' else p_art ->> 'img' end,
+    't-' || md5(coalesce(p_art ->> 'title', '') || chr(10) || coalesce(p_art ->> 'artist', '')))
+$$;
+-- The content of a gallery without the works that the gallery owner has hidden
+create or replace function public.shown_data(p public.publications) returns json language plpgsql stable set search_path = '' as $$
+begin
+  if json_typeof(p.data -> 'art') is distinct from 'array' or not exists (select 1 from public.hidden h where h.exhibition_id = p.exhibition_id and h.undone_at is null and h.target like 'work:%') then return p.data; end if;
+  return (select jsonb_set(p.data::jsonb, '{art}', coalesce(jsonb_agg(a.value::jsonb order by a.ordinality) filter (where not public.is_hidden('work:' || p.exhibition_id || '/' || public.work_key(a.value, p.files))), '[]'))
+    from json_array_elements(p.data -> 'art') with ordinality a)::json;
+end $$;
+create or replace function public.shown_files(p public.publications) returns jsonb language sql stable set search_path = '' as $$
+  select coalesce(jsonb_object_agg(f.key, f.value), '{}') from jsonb_each_text(p.files) f
+  where not exists (select 1 from public.hidden h where h.exhibition_id = p.exhibition_id and h.undone_at is null and h.file = f.value)
+$$;
+-- The gallery owner can look inside a gallery that was reported or hidden, also when it is private or closed. Not because of a guestbook message or a talk: the report has a copy of that.
+create or replace function public.can_review(p_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select public.publishing_status() = 'owner' and (
+    exists (select 1 from public.reports r where r.exhibition_id = p_id and r.state = 'open' and r.comment_id is null and r.target not like 'talk:%')
+    or exists (select 1 from public.hidden h where h.exhibition_id = p_id and h.undone_at is null and h.comment_id is null and h.target not like 'talk:%'))
+$$;
+drop function if exists public.get_exhibition(text);                  -- the version before reports
+create or replace function public.get_exhibition(p_slug text, p_review boolean default false) returns json language sql stable security definer set search_path = '' as $$
+  select case when p_review and public.can_review(p.exhibition_id) then json_build_object('status', 'open', 'title', p.title, 'id', p.exhibition_id, 'data', p.data, 'files', p.files)
+    when not public.may_visit(p.exhibition_id) then json_build_object('status', 'private')
+    when public.is_hidden('gallery:' || p.exhibition_id) then json_build_object('status', 'hidden')
     when public.is_open(p.opens_at, p.closes_at)
-    then json_build_object('status', 'open', 'title', p.title, 'closes_at', p.closes_at, 'id', p.exhibition_id, 'data', p.data, 'files', p.files)
+    then json_build_object('status', 'open', 'title', p.title, 'closes_at', p.closes_at, 'id', p.exhibition_id, 'data', public.shown_data(p), 'files', public.shown_files(p))
     else json_build_object('status', case when p.closes_at <= now() then 'closed' else 'soon' end, 'title', p.title, 'opens_at', p.opens_at, 'closes_at', p.closes_at) end
-  from public.publications p join public.exhibitions e on e.id = p.exhibition_id where p.slug = p_slug and public.may_publish(e.owner)
+  from public.publications p join public.exhibitions e on e.id = p.exhibition_id where p.slug = p_slug and (public.may_publish(e.owner) or (p_review and public.can_review(p.exhibition_id)))
 $$;
 
 -- ---- The guestbook. Everyone who can see the gallery reads it, and people who are logged in can write. ----
@@ -414,13 +526,13 @@ begin
   if not visible and not moderator then return null; end if;
   select p.private into secret from public.publications p where p.exhibition_id = p_id;
   return (with readable as (
-    select c.*, coalesce(c.author = auth.uid(), false) as mine, c.private and not coalesce(secret, true) as hidden
+    select c.*, coalesce(c.author = auth.uid(), false) as mine, c.private and not coalesce(secret, true) as hidden, public.is_hidden('comment:' || c.id) as taken_down
     from public.comments c where c.exhibition_id = p_id
-  ), allowed as (select * from readable r where not r.hidden or r.mine or moderator),
+  ), allowed as (select * from readable r where not (r.hidden or r.taken_down) or r.mine or moderator),
   page as (select * from allowed a where p_before is null or a.created_at < p_before order by a.created_at desc limit 31)
   select json_build_object('count', (select count(*) from allowed), 'can_write', visible and auth.uid() is not null, 'more', (select count(*) > 30 from page),
     'list', (select coalesce(json_agg(json_build_object('id', x.id, 'name', x.name, 'body', x.body, 'created_at', x.created_at, 'host', x.author = e.owner,
-      'hidden', x.hidden, 'mine', x.mine, 'can_remove', x.mine or moderator) order by x.created_at desc), '[]')
+      'hidden', x.hidden, 'taken_down', x.taken_down, 'mine', x.mine, 'can_remove', x.mine or moderator) order by x.created_at desc), '[]')
       from (select * from page order by created_at desc limit 30) x join public.exhibitions e on e.id = x.exhibition_id)));
 end $$;
 create or replace function public.add_comment(p_id uuid, p_name text, p_body text) returns json language plpgsql security definer set search_path = '' as $$
@@ -444,10 +556,11 @@ begin
 end $$;
 
 revoke execute on function public.plan_of(uuid), public.plan_problem(public.plans, json), public.my_max_exhibitions(), public.my_max_bytes(), public.set_updated_at(), public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(),
-  public.is_open(timestamptz, timestamptz), public.file_is_on_show(text), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]), public.get_exhibition(text),
+  public.is_open(timestamptz, timestamptz), public.file_is_on_show(text), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]), public.get_exhibition(text, boolean),
   public.may_visit(uuid), public.gallery_card(public.publications), public.list_galleries(int), public.list_private_galleries(), public.set_main_gallery(uuid),
   public.may_publish(uuid), public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(text),
   public.list_people(), public.set_publisher(uuid, boolean, text, timestamptz), public.get_invitation(uuid), public.send_work(uuid, uuid),
+  public.is_hidden(text), public.work_key(json, jsonb), public.shown_data(public.publications), public.shown_files(public.publications), public.can_review(uuid),
   public.can_see_gallery(uuid), public.can_moderate(uuid), public.list_comments(uuid, timestamptz), public.add_comment(uuid, text, text), public.remove_comment(uuid) from public, anon, authenticated;
 grant execute on function public.add_comment(uuid, text, text), public.remove_comment(uuid) to authenticated;
 grant execute on function public.list_comments(uuid, timestamptz) to anon, authenticated;
@@ -456,7 +569,7 @@ grant execute on function public.can_add_work(), public.owns_work(uuid), public.
 grant execute on function public.get_invitation(uuid) to anon, authenticated;
 grant execute on function public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]),
   public.list_private_galleries(), public.set_main_gallery(uuid) to authenticated;
-grant execute on function public.file_is_on_show(text), public.get_exhibition(text), public.list_galleries(int) to anon, authenticated;
+grant execute on function public.file_is_on_show(text), public.get_exhibition(text, boolean), public.list_galleries(int) to anon, authenticated;
 
 -- ---- Files: two private buckets. Names are "<exhibition id>/<fingerprint>.<type>" in "exhibitions" and "<artist id>/<fingerprint>.<type>" in "works". A stored file never changes. ----
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -671,7 +784,7 @@ declare r public.rounds; artist uuid; c public.competition; me auth.users; probl
 begin
   perform public.competition_settle();
   select * into c from public.competition;
-  select w.owner into artist from public.entries e join public.works w on w.id = e.work_id where e.id = p_entry and not e.removed;
+  select w.owner into artist from public.entries e join public.works w on w.id = e.work_id where e.id = p_entry and not e.removed and not public.is_hidden('entry:' || e.work_id);
   select x.* into r from public.rounds x join public.entries e on e.round_id = x.id where e.id = p_entry and x.vote_from <= now() and x.ends_at > now();
   if artist is null or r.id is null then raise exception 'The voting on this work is over. Reload the page.'; end if;
   problem := public.competition_vote_problem(r.id);
@@ -682,7 +795,7 @@ begin
   perform pg_advisory_xact_lock(hashtext(auth.uid()::text));
   if not p_on then delete from public.votes v where v.entry_id = p_entry and v.voter = auth.uid(); return; end if;
   if exists (select 1 from public.votes v where v.entry_id = p_entry and v.voter = auth.uid()) then return; end if;
-  if (select count(*) from public.votes v join public.entries e on e.id = v.entry_id where v.round_id = r.id and v.voter = auth.uid() and not e.removed) >= c.votes_each then raise exception 'You have used all your votes. Take one back to vote for another work.'; end if;
+  if (select count(*) from public.votes v join public.entries e on e.id = v.entry_id where v.round_id = r.id and v.voter = auth.uid() and not e.removed and not public.is_hidden('entry:' || e.work_id)) >= c.votes_each then raise exception 'You have used all your votes. Take one back to vote for another work.'; end if;
   select * into me from auth.users u where u.id = auth.uid();
   begin
     insert into public.ballots (round_id, voter, mailbox, network) values (r.id, me.id, public.competition_mailbox(me.email), public.competition_network(r.salt)) on conflict (round_id, voter) do nothing;
@@ -693,7 +806,7 @@ create or replace function public.score_entry(p_entry uuid, p_score int) returns
 begin
   perform public.competition_settle();
   if not exists (select 1 from public.judges j where j.user_id = auth.uid()) then raise exception 'Only the jury can give scores.'; end if;
-  if not exists (select 1 from public.entries e join public.rounds r on r.id = e.round_id where e.id = p_entry and not e.removed and r.vote_from <= now() and r.ends_at > now()) then raise exception 'The voting on this work is over. Reload the page.'; end if;
+  if not exists (select 1 from public.entries e join public.rounds r on r.id = e.round_id where e.id = p_entry and not e.removed and not public.is_hidden('entry:' || e.work_id) and r.vote_from <= now() and r.ends_at > now()) then raise exception 'The voting on this work is over. Reload the page.'; end if;
   if exists (select 1 from public.entries e where e.id = p_entry and public.owns_work(e.work_id)) then raise exception 'You cannot score your own work.'; end if;
   if p_score is null then delete from public.scores s where s.entry_id = p_entry and s.judge = auth.uid(); return; end if;
   insert into public.scores (entry_id, judge, score) values (p_entry, auth.uid(), p_score) on conflict (entry_id, judge) do update set score = excluded.score;
@@ -703,7 +816,7 @@ end $$;
 create or replace function public.competition_file_is_on_show(p_name text) returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.works w join public.entries e on e.work_id = w.id join public.rounds r on r.id = e.round_id
     where w.owner::text = split_part(p_name, '/', 1) and w.file = split_part(p_name, '/', 2) and not e.removed
-      and ((r.vote_from <= now() and r.ends_at > now()) or (r.closed and e.place <= r.winners) or public.publishing_status() = 'owner'))
+      and ((not public.is_hidden('entry:' || e.work_id) and ((r.vote_from <= now() and r.ends_at > now()) or (r.closed and e.place <= r.winners))) or public.publishing_status() = 'owner'))
 $$;
 create or replace function public.competition_state() returns json language plpgsql security definer set search_path = '' as $$
 declare c public.competition; entering public.rounds; voting public.rounds; judge boolean;
@@ -721,13 +834,13 @@ begin
       'works', (select coalesce(json_agg(json_build_object('id', e.id, 'title', w.title, 'artist', w.artist, 'year', w.year, 'medium', w.medium, 'about', w.about, 'file', w.owner || '/' || w.file, 'mine', w.owner = auth.uid(),
           'voted', exists (select 1 from public.votes v where v.entry_id = e.id and v.voter = auth.uid()), 'score', (select s.score from public.scores s where s.entry_id = e.id and s.judge = auth.uid()))
           order by md5(e.id::text || coalesce(auth.uid()::text, current_date::text))), '[]')               -- everyone gets another order, so no work is always first
-        from public.entries e join public.works w on w.id = e.work_id where e.round_id = voting.id and not e.removed)) end,
+        from public.entries e join public.works w on w.id = e.work_id where e.round_id = voting.id and not e.removed and not public.is_hidden('entry:' || e.work_id))) end,
     'mine', (select coalesce(json_agg(json_build_object('id', e.id, 'work_id', e.work_id, 'title', w.title, 'round', r.id, 'removed', e.removed, 'state', case when r.closed then 'done' when r.vote_from > now() then 'entered' else 'voting' end,
         'votes', e.votes, 'jury', e.jury, 'points', e.points, 'place', e.place, 'won', coalesce(e.place <= r.winners, false)) order by r.id desc, e.created_at), '[]')
       from public.entries e join public.works w on w.id = e.work_id join public.rounds r on r.id = e.round_id where w.owner = auth.uid()),
     'results', (select coalesce(json_agg(json_build_object('round', r.id, 'ended', r.ends_at, 'voters', r.voters, 'judges', r.judges, 'works', (select coalesce(json_agg(json_build_object('id', e.id, 'title', w.title, 'artist', w.artist, 'year', w.year, 'medium', w.medium,
           'file', w.owner || '/' || w.file, 'votes', e.votes, 'jury', e.jury, 'points', e.points, 'place', e.place) order by e.place), '[]')
-        from public.entries e join public.works w on w.id = e.work_id where e.round_id = r.id and not e.removed and e.place <= r.winners)) order by r.id desc), '[]')
+        from public.entries e join public.works w on w.id = e.work_id where e.round_id = r.id and not e.removed and not public.is_hidden('entry:' || e.work_id) and e.place <= r.winners)) order by r.id desc), '[]')
       from (select * from public.rounds where closed order by id desc limit 10) r));
 end $$;
 -- One line for the home screen
@@ -736,19 +849,19 @@ begin
   perform public.competition_settle();
   return (select json_build_object('running', c.running, 'enter_until', (select min(r.vote_from) from public.rounds r where r.vote_from > now()),
     'vote_until', (select min(r.ends_at) from public.rounds r where r.vote_from <= now() and r.ends_at > now()),
-    'works', (select count(*) from public.entries e join public.rounds r on r.id = e.round_id where r.vote_from <= now() and r.ends_at > now() and not e.removed),
+    'works', (select count(*) from public.entries e join public.rounds r on r.id = e.round_id where r.vote_from <= now() and r.ends_at > now() and not e.removed and not public.is_hidden('entry:' || e.work_id)),
     'has_results', exists (select 1 from public.rounds r where r.closed)) from public.competition c);
 end $$;
 -- The works that hang in the main gallery, newest winners first. main: the link name of the main gallery, empty when it is this website's own exhibition
 create or replace function public.competition_winners() returns json language plpgsql security definer set search_path = '' as $$
 begin
   perform public.competition_settle();
-  return json_build_object('main', (select p.slug from public.publications p join public.exhibitions e on e.id = p.exhibition_id where p.is_main and not p.private and public.is_open(p.opens_at, p.closes_at) and public.may_publish(e.owner)),
+  return json_build_object('main', (select p.slug from public.publications p join public.exhibitions e on e.id = p.exhibition_id where p.is_main and not p.private and public.is_open(p.opens_at, p.closes_at) and public.may_publish(e.owner) and not public.is_hidden('gallery:' || p.exhibition_id)),
     'works', (select coalesce(json_agg(json_build_object('round', x.round_id, 'ended', x.ends_at, 'place', x.place, 'type', x.type, 'title', x.title, 'artist', x.artist, 'year', x.year, 'medium', x.medium, 'about', x.about, 'price', x.price, 'contact', x.contact,
         'height', x.height, 'file', x.owner || '/' || x.file) order by x.round_id desc, x.place), '[]')
       from (select e.round_id, e.place, r.ends_at, w.* from public.entries e join public.works w on w.id = e.work_id
         join (select * from public.rounds o where o.closed and exists (select 1 from public.entries y where y.round_id = o.id and not y.removed and y.place <= o.winners) order by o.id desc limit (select hang_rounds from public.competition)) r on r.id = e.round_id
-        where not e.removed and e.place <= r.winners order by e.round_id desc, e.place limit 24) x));
+        where not e.removed and not public.is_hidden('entry:' || e.work_id) and e.place <= r.winners order by e.round_id desc, e.place limit 24) x));
 end $$;
 
 -- ---- For the gallery owner ----
@@ -840,54 +953,141 @@ end $$;
 revoke execute on function public.gallery_plans(), public.set_plans(json) from public, anon, authenticated;
 grant execute on function public.gallery_plans(), public.set_plans(json) to authenticated;
 
+-- ======== Reports (report.html for visitors, reports.html for the gallery owner). The tables and is_hidden are further up. ========
+-- p_kind 'gallery', 'work' or 'comment' belongs to the gallery with the link name p_slug. p_work is the path of the work's file as it is in the exhibition, p_title its title.
+-- For p_kind 'comment' and 'talk', p_comment is the id of the message or the talk.
+-- For p_kind 'entry', p_work is the picture of a work in the weekly competition, as competition_state gives it.
+create or replace function public.report_problem(p_kind text, p_reason text, p_details text default '', p_contact text default '', p_slug text default null, p_work text default null, p_title text default null, p_comment uuid default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare p public.publications; c public.comments; l public.talks; w public.works; s public.report_settings; r public.reports; key text; fingerprint text; hour timestamptz := now() - interval '1 hour';
+begin
+  r.reason := p_reason; r.details := trim(coalesce(p_details, '')); r.contact := trim(coalesce(p_contact, ''));
+  if r.reason is null or r.reason not in ('copyright', 'privacy', 'hate', 'adult', 'illegal', 'spam', 'other') then raise exception 'Choose what is wrong.'; end if;
+  if char_length(r.details) > 2000 or char_length(r.contact) > 200 then raise exception 'The description can have 2000 characters and the contact 200.'; end if;
+  if r.details = '' and r.reason in ('copyright', 'other') then raise exception 'Describe the problem.'; end if;
+  if r.contact = '' and r.reason = 'copyright' then raise exception 'Add an email address, so the gallery can ask you about your rights.'; end if;
+  if p_kind = 'entry' then
+    select x.* into w from public.works x join public.entries e on e.work_id = x.id where x.owner || '/' || x.file = p_work and public.competition_file_is_on_show(p_work) order by e.round_id desc limit 1;
+    if w.id is null then raise exception 'This work is not on show any more.'; end if;
+    r.target := 'entry:' || w.id; r.work_id := w.id; r.title := w.title;
+  else
+    if p_kind = 'comment' then
+      select x.* into c from public.comments x where x.id = p_comment and not public.is_hidden('comment:' || x.id);
+      select x.* into p from public.publications x where x.exhibition_id = c.exhibition_id and (x.private or not c.private);
+    elsif p_kind = 'talk' then
+      select x.* into l from public.talks x where x.id = p_comment and not public.is_hidden('talk:' || x.id);
+      select x.* into p from public.publications x where x.exhibition_id = l.exhibition_id;
+    else select x.* into p from public.publications x where x.slug = p_slug; end if;
+    if p.exhibition_id is null or not public.can_see_gallery(p.exhibition_id) then raise exception 'This is not on show any more.'; end if;
+    r.exhibition_id := p.exhibition_id;
+    if p_kind = 'comment' then r.target := 'comment:' || c.id; r.comment_id := c.id; r.title := c.name || ': ' || c.body;
+    elsif p_kind = 'talk' then r.target := 'talk:' || l.id; r.title := l.title || ', with ' || l.speaker || case when l.about <> '' then E'\n' || l.about else '' end;
+    elsif p_kind = 'gallery' then r.target := 'gallery:' || p.exhibition_id; r.title := p.title;
+    elsif p_kind = 'work' and json_typeof(p.data -> 'art') = 'array' then
+      select public.work_key(a, p.files), left(coalesce(nullif(a ->> 'title', ''), 'Untitled'), 300) into key, r.title from json_array_elements(public.shown_data(p) -> 'art') a
+        where coalesce(a ->> 'title', '') = coalesce(p_title, '') and coalesce(case a ->> 'type' when 'video' then a ->> 'video' when 'sculpture' then a ->> 'model' else a ->> 'img' end, '') = coalesce(p_work, '') limit 1;
+      if key is null then raise exception 'This work is not on show any more.'; end if;
+      r.target := 'work:' || p.exhibition_id || '/' || key;
+    else raise exception 'Choose what you want to report.'; end if;
+  end if;
+  perform pg_advisory_xact_lock(hashtext('reports'));                     -- one at a time, so the limits below hold
+  select * into s from public.report_settings;
+  update public.reports x set network = null where x.network is not null and x.created_at < now() - interval '1 day';
+  if auth.uid() is not null then
+    if exists (select 1 from public.reports x where x.target = r.target and x.reporter = auth.uid() and x.state = 'open') then raise exception 'You have already reported this. The gallery will look at it.'; end if;
+    if (select count(*) from public.reports x where x.reporter = auth.uid() and x.created_at > hour) >= s.per_account then raise exception 'You have sent a lot of reports in the last hour. Try again later.'; end if;
+  else
+    fingerprint := public.competition_network(s.salt);
+    if (select count(*) from public.reports x where x.network = fingerprint and x.created_at > hour) >= s.per_network
+      or (select count(*) from public.reports x where x.reporter is null and x.created_at > hour) >= s.without_account then raise exception 'There were a lot of reports in the last hour. Try again later, or log in first.'; end if;
+  end if;
+  insert into public.reports (target, exhibition_id, comment_id, work_id, title, reason, details, contact, reporter, network)
+    values (r.target, r.exhibition_id, r.comment_id, r.work_id, r.title, r.reason, r.details, r.contact, auth.uid(), fingerprint);
+  return 'true';
+end $$;
+
+-- ---- For the gallery owner ----
+create or replace function public.count_reports() returns bigint language sql stable security definer set search_path = '' as $$
+  select count(distinct r.target) from public.reports r where r.state = 'open' and public.publishing_status() = 'owner'
+$$;
+-- One item for everything that was reported or is hidden, with all its reports
+create or replace function public.list_reports() returns json language plpgsql security definer set search_path = '' as $$
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  update public.reports r set network = null where r.network is not null and r.created_at < now() - interval '1 day';
+  delete from public.reports r where r.closed_at < now() - make_interval(days => (select keep_days from public.report_settings)) and not public.is_hidden(r.target);
+  delete from public.hidden h where h.undone_at < now() - make_interval(days => (select keep_days from public.report_settings));
+  return (with items as (
+    select t.target, (array_agg(t.exhibition_id))[1] as exhibition_id, (array_agg(t.comment_id))[1] as comment_id, (array_agg(t.work_id))[1] as work_id,
+      (array_agg(t.title order by t.created_at desc))[1] as title, max(t.created_at) as latest, count(*) filter (where t.state = 'open') as open
+    from (select r.target, r.exhibition_id, r.comment_id, r.work_id, r.title, r.created_at, r.state from public.reports r
+      union all select h.target, h.exhibition_id, h.comment_id, h.work_id, h.title, h.created_at, 'hidden' from public.hidden h where h.undone_at is null) t
+    group by t.target order by (count(*) filter (where t.state = 'open') > 0) desc, public.is_hidden(t.target) desc, max(t.created_at) desc limit 200)
+  select coalesce(json_agg(json_build_object('target', i.target, 'kind', split_part(i.target, ':', 1), 'title', i.title, 'open', i.open,
+    'owner', (select u.email from auth.users u where u.id = coalesce(c.author, w.owner, e.owner)),
+    'gallery', case when e.id is not null then json_build_object('title', coalesce(p.title, e.title), 'slug', p.slug, 'private', coalesce(p.private, false)) end,
+    'file', case when i.work_id is not null then w.owner || '/' || w.file when i.target like 'work:%' and i.target not like '%/t-%' then substr(i.target, 6) end,
+    'on_show', case when i.work_id is not null then public.competition_file_is_on_show(w.owner || '/' || w.file)
+      when p.exhibition_id is null or not public.may_publish(e.owner) or not public.is_open(p.opens_at, p.closes_at) then false
+      when i.target not like 'work:%' then true
+      when i.target like '%/t-%' then exists (select 1 from json_array_elements(case when json_typeof(p.data -> 'art') = 'array' then p.data -> 'art' else '[]' end) a where public.work_key(a, p.files) = split_part(i.target, '/', 2))
+      else exists (select 1 from jsonb_each_text(p.files) f where f.value = split_part(i.target, '/', 2)) end,
+    'hidden', (select json_build_object('since', h.created_at, 'note', h.note, 'cover', h.cover is not null) from public.hidden h where h.target = i.target and h.undone_at is null),
+    'reports', (select coalesce(json_agg(json_build_object('reason', r.reason, 'details', r.details, 'contact', r.contact, 'account', u.email, 'created_at', r.created_at, 'state', r.state) order by r.created_at desc), '[]')
+      from public.reports r left join auth.users u on u.id = r.reporter where r.target = i.target))
+    order by i.open > 0 desc, public.is_hidden(i.target) desc, i.latest desc), '[]')
+  from items i left join public.comments c on c.id = i.comment_id left join public.works w on w.id = i.work_id left join public.exhibitions e on e.id = i.exhibition_id left join public.publications p on p.exhibition_id = i.exhibition_id);
+end $$;
+-- p_hide true: hides it. False: leaves it on show, or shows it again. Either way its reports are finished.
+create or replace function public.moderate(p_target text, p_hide boolean, p_note text default '') returns void language plpgsql security definer set search_path = '' as $$
+declare k record; stored text; picture text;
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  select x.* into k from (select r.exhibition_id, r.comment_id, r.work_id, r.title, r.created_at from public.reports r where r.target = p_target
+    union all select h.exhibition_id, h.comment_id, h.work_id, h.title, h.created_at from public.hidden h where h.target = p_target) x order by x.created_at desc limit 1;
+  if not found then raise exception 'This was deleted in the meantime.'; end if;
+  if p_hide then
+    if p_target like 'work:%' then
+      stored := split_part(p_target, '/', 2);
+      if stored ~ '\.(jpe?g|png|webp|gif)$' then select p.cover into picture from public.publications p where p.exhibition_id = k.exhibition_id; end if;
+    end if;
+    insert into public.hidden (target, exhibition_id, comment_id, work_id, title, file, cover, note) values (p_target, k.exhibition_id, k.comment_id, k.work_id, k.title, stored, picture, trim(coalesce(p_note, '')))
+      on conflict (target) where undone_at is null do update set note = excluded.note;
+  else update public.hidden h set undone_at = now() where h.target = p_target and h.undone_at is null; end if;
+  update public.reports r set state = case when p_hide then 'hidden' else 'kept' end, closed_at = now() where r.target = p_target and (r.state = 'open' or (not p_hide and r.state = 'hidden'));
+end $$;
+-- What is hidden of the person who asks. They never learn who reported it.
+create or replace function public.my_hidden() returns json language sql stable security definer set search_path = '' as $$
+  select coalesce(json_agg(json_build_object('kind', split_part(h.target, ':', 1), 'exhibition_id', h.exhibition_id, 'work_id', h.work_id, 'title', h.title, 'file', h.file, 'cover', h.cover, 'note', h.note, 'since', h.created_at) order by h.created_at), '[]')
+  from public.hidden h where h.undone_at is null and h.comment_id is null and (public.owns_exhibition(h.exhibition_id::text) or public.owns_work(h.work_id))
+$$;
+create or replace function public.can_review_file(p_name text) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.publications p where p.exhibition_id::text = split_part(p_name, '/', 1) and public.can_review(p.exhibition_id)
+    and (p.cover = split_part(p_name, '/', 2) or exists (select 1 from jsonb_each_text(p.files) f where f.value = split_part(p_name, '/', 2))))
+$$;
+revoke execute on function public.report_problem(text, text, text, text, text, text, text, uuid), public.count_reports(), public.list_reports(), public.moderate(text, boolean, text), public.my_hidden(), public.can_review_file(text) from public, anon, authenticated;
+grant execute on function public.report_problem(text, text, text, text, text, text, text, uuid) to anon, authenticated;
+grant execute on function public.count_reports(), public.list_reports(), public.moderate(text, boolean, text), public.my_hidden(), public.can_review_file(text) to authenticated;
+drop policy if exists "gallery files: look at what was reported" on storage.objects;
+create policy "gallery files: look at what was reported" on storage.objects for select to authenticated using (bucket_id = 'exhibitions' and public.can_review_file(name));
+
 -- ======== Talks (gallery.html, my.html). A gallery's maker plans a talk, and visitors hear the speaker live. ========
 -- The sound goes straight from the speaker's browser to each listener and is never stored. The database only keeps the plan, and
 -- passes on the two short connection notes with which the browsers of a speaker and a listener find each other.
-create table if not exists public.talks (
-  id uuid primary key default gen_random_uuid(),
-  exhibition_id uuid not null references public.exhibitions (id) on delete cascade,
-  title text not null check (char_length(title) between 1 and 120),
-  speaker text not null check (char_length(speaker) between 1 and 60),
-  speaker_email text check (speaker_email = lower(speaker_email) and speaker_email ~ '^[^@[:space:]]+@[^@[:space:]]+$' and char_length(speaker_email) <= 254),   -- this account may speak too, besides the gallery's maker
-  about text not null default '' check (char_length(about) <= 600),
-  starts_at timestamptz not null,
-  minutes int not null default 45 check (minutes between 5 and 240),
-  run uuid,                                                   -- the browser tab that is speaking
-  live_by uuid references auth.users (id) on delete set null,
-  live_seen timestamptz,                                      -- when that tab last said it is still there
-  ended_at timestamptz,
-  created_at timestamptz not null default now()
-);
-create index if not exists talks_exhibition on public.talks (exhibition_id, starts_at);
-create index if not exists talks_starts on public.talks (starts_at);
--- A listener's note waits here for a few seconds until the speaker's browser answers. Both notes contain internet addresses, so they are erased right away.
-create table if not exists public.talk_knocks (
-  id uuid primary key default gen_random_uuid(),
-  talk_id uuid not null references public.talks (id) on delete cascade,
-  run uuid not null,
-  network text,
-  offer text not null check (char_length(offer) <= 12000),
-  answer text check (char_length(answer) <= 12000),
-  created_at timestamptz not null default now()
-);
-create index if not exists talk_knocks_run on public.talk_knocks (run, created_at);
-alter table public.talks enable row level security;                  -- no rules for these two: only the functions below can read or change them
-alter table public.talk_knocks enable row level security;
-revoke all on public.talks, public.talk_knocks from anon, authenticated;
-
+-- The tables are further up: talks and talk_knocks.
 create or replace function public.talk_is_live(t public.talks) returns boolean language sql stable set search_path = '' as $$
   select coalesce(t.run is not null and t.live_seen > now() - interval '75 seconds', false)
 $$;
 create or replace function public.may_speak(t public.talks) returns boolean language sql stable security definer set search_path = '' as $$
-  select public.can_see_gallery(t.exhibition_id) and (public.owns_exhibition(t.exhibition_id::text)
+  select public.can_see_gallery(t.exhibition_id) and not public.is_hidden('talk:' || t.id) and (public.owns_exhibition(t.exhibition_id::text)
     or exists (select 1 from auth.users u where u.id = auth.uid() and u.email_confirmed_at is not null and lower(u.email) = t.speaker_email))
 $$;
--- The talks of a gallery that are still to come or going on. The speaker's email address is only in it for the gallery's maker.
+-- The talks of a gallery that are still to come or going on. One that the gallery owner has hidden (see the reports above) is only in it for the gallery's maker, and so is the speaker's email address.
 create or replace function public.gallery_talks(p_id uuid) returns json language sql stable security definer set search_path = '' as $$
   select case when public.can_see_gallery(p_id) or o.yes then json_build_object('now', now(), 'talks', (
     select coalesce(json_agg(json_build_object('id', t.id, 'title', t.title, 'speaker', t.speaker, 'about', t.about, 'starts_at', t.starts_at, 'minutes', t.minutes,
-      'live', public.talk_is_live(t), 'may_speak', public.may_speak(t), 'speaker_email', case when o.yes then t.speaker_email end) order by t.starts_at, t.id), '[]')
-    from public.talks t where t.exhibition_id = p_id and (public.talk_is_live(t) or t.starts_at + make_interval(mins => t.minutes) > now() - interval '30 minutes' and (t.ended_at is null or public.may_speak(t))))) end
+      'live', public.talk_is_live(t), 'may_speak', public.may_speak(t), 'hidden', public.is_hidden('talk:' || t.id), 'speaker_email', case when o.yes then t.speaker_email end) order by t.starts_at, t.id), '[]')
+    from public.talks t where t.exhibition_id = p_id and (o.yes or not public.is_hidden('talk:' || t.id)) and (public.talk_is_live(t) or t.starts_at + make_interval(mins => t.minutes) > now() - interval '30 minutes' and (t.ended_at is null or public.may_speak(t))))) end
   from (select public.owns_exhibition(p_id::text) as yes) o
 $$;
 -- The next talks in public galleries, for the home screen
@@ -895,7 +1095,7 @@ create or replace function public.next_talks() returns json language sql stable 
   select coalesce(json_agg(json_build_object('title', x.title, 'speaker', x.speaker, 'starts_at', x.starts_at, 'live', x.live, 'gallery', x.gallery, 'slug', x.slug) order by x.live desc, x.starts_at), '[]') from (
     select t.title, t.speaker, t.starts_at, public.talk_is_live(t) as live, p.title as gallery, p.slug from public.talks t join public.publications p on p.exhibition_id = t.exhibition_id
     where not p.private and t.starts_at between now() - interval '7 hours' and now() + interval '14 days'
-      and (public.talk_is_live(t) or t.ended_at is null and t.starts_at > now() - interval '15 minutes') and public.can_see_gallery(t.exhibition_id)
+      and (public.talk_is_live(t) or t.ended_at is null and t.starts_at > now() - interval '15 minutes') and public.can_see_gallery(t.exhibition_id) and not public.is_hidden('talk:' || t.id)
     order by 4 desc, t.starts_at limit 3) x
 $$;
 
@@ -923,7 +1123,10 @@ end $$;
 create or replace function public.remove_talk(p_talk uuid) returns json language plpgsql security definer set search_path = '' as $$
 begin
   delete from public.talks t where t.id = p_talk and public.owns_exhibition(t.exhibition_id::text);
-  return to_json(found);
+  if not found then return 'false'; end if;
+  delete from public.reports r where r.target = 'talk:' || p_talk;       -- something that is deleted takes its reports with it
+  delete from public.hidden h where h.target = 'talk:' || p_talk;
+  return 'true';
 end $$;
 
 -- ---- Speaking. The answer of start_talk is a secret that only the speaking tab knows. ----
@@ -971,7 +1174,7 @@ create or replace function public.knock(p_talk uuid, p_offer text) returns uuid 
 declare t public.talks; net text; made uuid;
 begin
   select * into t from public.talks x where x.id = p_talk;
-  if t.id is null or not public.talk_is_live(t) or not public.can_see_gallery(t.exhibition_id) then raise exception 'This talk is not on right now.'; end if;
+  if t.id is null or not public.talk_is_live(t) or not public.can_see_gallery(t.exhibition_id) or public.is_hidden('talk:' || t.id) then raise exception 'This talk is not on right now.'; end if;
   if coalesce(p_offer, '') = '' or char_length(p_offer) > 12000 then raise exception 'This browser could not connect.'; end if;
   net := public.competition_network(t.run);
   if (select count(*) from public.talk_knocks k where k.run = t.run and k.answer is null and k.created_at > now() - interval '30 seconds') >= 80
