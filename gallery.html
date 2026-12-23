@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js?v=8"></script>
+<script src="support.js?v=9"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -213,12 +213,13 @@ kbd{padding:1px 6px;border:1px solid;border-radius:3px;font:12px system-ui,sans-
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="config.js?v=8"></script>
-<script src="cloud.js?v=8"></script>
-<script src="winners.js?v=8"></script>
-<script src="guestbook.js?v=8"></script>
-<script src="visitors.js?v=8"></script>
-<script src="talks.js?v=8"></script>
+<script src="blender.js?v=9"></script>
+<script src="config.js?v=9"></script>
+<script src="cloud.js?v=9"></script>
+<script src="winners.js?v=9"></script>
+<script src="guestbook.js?v=9"></script>
+<script src="visitors.js?v=9"></script>
+<script src="talks.js?v=9"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -322,7 +323,12 @@ scene.background = new THREE.Color(0xe9eaec);
 const cam = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
 cam.rotation.order = 'YXZ';
 const startRoom = ROOMS.find(r => r.id === (new URLSearchParams(location.search).get('room') || EXHIBITION.start)) || ROOMS.find(r => r.id === 'hall') || ROOMS[0];
-cam.position.set(startRoom.x, 1.65, startRoom.z + startRoom.d / 2 - 2);
+const EYE = 1.65, FREE = ROOMS.filter(r => r.free && r.model && typeof BLENDER !== 'undefined' && THREE.GLTFLoader);      // FREE: whole spaces made in Blender. Visitors walk on the model itself (blender.js)
+const startAt = startRoom.start && startRoom.free ? startRoom.start : null;
+let feet = startAt ? startAt.y || 0 : 0;        // the height of the floor under the visitor
+if (startAt) cam.position.set(startRoom.x + startAt.x, feet + EYE, startRoom.z + startAt.z); else cam.position.set(startRoom.x, EYE, startRoom.z + startRoom.d / 2 - 2);
+let skyFar = 0;
+const FAR = Math.min(300, Math.max(0, ...FREE.map(r => Math.hypot(r.w, r.d) + 10)));
 
 const mat = c => new THREE.MeshLambertMaterial({color: c});
 let visTarget = null;                         // while a room is built, its plain walls and floor are collected here
@@ -334,7 +340,7 @@ function box(w, h, d, c, x, y, z) {
 // ---- Rooms: floor, ceiling and walls with doorways (layout comes from ROOMS in exhibition.js) ----
 const WT = 0.2, DW = 2.4, DH = 3;          // wall thickness, doorway width and height
 const obstacles = [], wallSolids = [];                       // solid boxes the visitor cannot walk through
-function solid(x0, x1, z0, z1) { obstacles.push({x0, x1, z0, z1}); }
+function solid(x0, x1, z0, z1) { const o = {x0, x1, z0, z1}; obstacles.push(o); return o; }
 function buildWall(room, side) {
   const H = room.h || 4.2;
   const horiz = side === 'back' || side === 'front';
@@ -411,8 +417,9 @@ function worldUV(m, scale) {                    // pattern follows world positio
   uv.needsUpdate = true;
 }
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+const AMBIENT = 0.85, ambient = new THREE.AmbientLight(0xffffff, AMBIENT); scene.add(ambient);
 ROOMS.forEach((room, ri) => {
+  if (FREE.includes(room)) return;
   visTarget = room._vis = [];
   const H = room.h || 4.2;
   const fs = room.floor || 'wood', fsc = room.floorScale || DEFSCALE[fs] || 2, ws = room.wall || 'plain';
@@ -430,16 +437,24 @@ ROOMS.forEach((room, ri) => {
   }
 });
 
-const lamps = Array.from({length: Math.min(4, ROOMS.length)}, () => { const l = new THREE.PointLight(0xfff4e6, 0.5, 22); scene.add(l); return l; });
+// Real lights are few (4 at most, fewer on weaker settings): they go to the lamps nearest to the visitor. A room without its own lamps has one in the middle.
+const SOURCES = [];
+ROOMS.forEach(r => (r.lamps || (FREE.includes(r) ? [] : [{x: 0, z: 0}])).forEach(l => SOURCES.push({x: r.x + (l.x || 0), y: l.y !== undefined ? l.y : (r.h || 4.2) - 0.4, z: r.z + (l.z || 0),
+  color: new THREE.Color(l.color || '#fff4e6'), power: 0.5 * (l.power !== undefined ? l.power : 1), range: l.range || 22})));
+const lamps = Array.from({length: Math.min(4, SOURCES.length)}, () => { const l = new THREE.PointLight(0xfff4e6, 0, 22); scene.add(l); return l; });
 let nLamps = lamps.length;
-function placeLamps() {                         // real lights are few (4 at most, fewer on weaker settings): they sit in the rooms nearest to the visitor
-  const p = cam.position, near = ROOMS.length <= nLamps ? ROOMS : [...ROOMS].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-  lamps.slice(0, nLamps).forEach((l, i) => l.position.set(near[i].x, (near[i].h || 4.2) - 0.4, near[i].z));
+function placeLamps(dt) {
+  const p = cam.position, far = q => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z), near = SOURCES.length <= nLamps ? SOURCES : [...SOURCES].sort((a, b) => far(a) - far(b)).slice(0, nLamps), on = lamps.slice(0, nLamps);
+  const free = near.filter(q => !on.some(l => l.src === q));
+  on.forEach(l => {
+    if (!near.includes(l.src)) { l.src = free.shift(); if (!l.src) { l.intensity = 0; return; } l.position.set(l.src.x, l.src.y, l.src.z); l.color.copy(l.src.color); l.distance = l.src.range; l.intensity = 0; }
+    l.intensity += (l.src.power - l.intensity) * (dt ? Math.min(1, dt * 4) : 1);         // a lamp that comes near fades in
+  });
 }
 placeLamps();
 const glows = [];
 function applyQuality() {
-  const q = Q[level]; renderer.setPixelRatio(q.pr); cam.far = q.far; cam.updateProjectionMatrix();
+  const q = Q[level]; renderer.setPixelRatio(q.pr); cam.far = Math.max(q.far, FAR, skyFar); cam.updateProjectionMatrix();
   const n = Math.min(lamps.length, q.lamps);
   if (n !== nLamps) {
     lamps.forEach((l, i) => { if (i < n) { if (!l.parent) scene.add(l); } else scene.remove(l); }); nLamps = n; placeLamps();
@@ -466,7 +481,7 @@ function watchFps() {                           // on Auto: if the gallery runs 
 }
 
 // Bench in the middle of the main hall (only if there is a room at the centre)
-if (ROOMS.some(r => Math.abs(r.x) < r.w / 2 && Math.abs(r.z) < r.d / 2)) { box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0); solid(-1.5, 1.5, -0.45, 0.45); }
+if (ROOMS.some(r => !FREE.includes(r) && Math.abs(r.x) < r.w / 2 && Math.abs(r.z) < r.d / 2)) { box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0); solid(-1.5, 1.5, -0.45, 0.45); }
 
 // ---- Placeholder artwork drawn in code (replace with real images later) --------
 const PAL = [['#1d3557','#457b9d','#f1faee','#e63946'], ['#264653','#2a9d8f','#e9c46a','#f4a261'],
@@ -518,9 +533,9 @@ function addWallWork(a, i) {
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map: makeArt(i, w, h)}));
   pic.position.z = 0.065; pic.userData = a; g.add(pic); picks.push(pic);
   const o = WT / 2, hw = R.w / 2, hd = R.d / 2;
-  const [x, z, ry] = {back: [R.x + a.at, R.z - hd + o, 0], front: [R.x + a.at, R.z + hd - o, Math.PI], left: [R.x - hw + o, R.z + a.at, Math.PI / 2], right: [R.x + hw - o, R.z + a.at, -Math.PI / 2]}[a.wall];
-  g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g); dots.push({x, z});
-  if (R.lighting === 'spots') addSpot(g, w, h, R);
+  const [x, z, ry] = {back: [R.x + a.at, R.z - hd + o, 0], front: [R.x + a.at, R.z + hd - o, Math.PI], left: [R.x - hw + o, R.z + a.at, Math.PI / 2], right: [R.x + hw - o, R.z + a.at, -Math.PI / 2]}[a.wall] || [R.x + (a.x || 0), R.z + (a.z || 0), (a.turn || 0) * Math.PI / 180];
+  g.position.set(x, a.wall || a.y === undefined ? 1.7 : a.y, z); g.rotation.y = ry; scene.add(g); dots.push({x, z});
+  if (R.lighting === 'spots' && a.wall) addSpot(g, w, h, R);
   const refit = (w2, h2) => {
     frame.geometry.dispose(); frame.geometry = new THREE.BoxGeometry(w2 + bd, h2 + bd, 0.06);
     pic.geometry.dispose(); pic.geometry = new THREE.PlaneGeometry(w2, h2);
@@ -543,12 +558,12 @@ function addWallWork(a, i) {
   }
 }
 
-// Sculptures stand on a plinth. Without a model file a test shape is shown.
+// Sculptures stand on the floor, or on a plinth if they have one. Without a model file a test shape is shown.
 function addSculpture(a) {
-  const R = roomOf(a), x = R.x + (a.x || 0), z = R.z + (a.z || 0), PH = a.plinth !== undefined ? a.plinth : 0.9;
-  solid(x - 0.35, x + 0.35, z - 0.35, z + 0.35); dots.push({x, z});
-  if (PH > 0) { const plinth = box(0.7, PH, 0.7, 0xe8e8e5, x, PH / 2, z); plinth.userData = a; picks.push(plinth); }
-  const holder = new THREE.Group(); holder.position.set(x, PH, z); scene.add(holder);
+  const R = roomOf(a), x = R.x + (a.x || 0), z = R.z + (a.z || 0), PH = a.plinth || 0, base = a.y || 0;
+  const around = solid(x - 0.35, x + 0.35, z - 0.35, z + 0.35); dots.push({x, z});
+  if (PH > 0) { const plinth = box(0.7, PH, 0.7, 0xe8e8e5, x, base + PH / 2, z); plinth.userData = a; picks.push(plinth); }
+  const holder = new THREE.Group(); holder.position.set(x, base + PH, z); holder.rotation.y = (a.turn || 0) * Math.PI / 180; scene.add(holder);
   if (a.spin) spinners.push(holder);
   const finish = obj => obj.traverse(m => { if (m.isMesh) { m.userData = a; picks.push(m); } });
   function testShape() {
@@ -558,15 +573,20 @@ function addSculpture(a) {
   if (a.model && gltfLoader) {
     gltfLoader.load(U(a.model), gltf => {
       const model = gltf.scene, bb = new THREE.Box3().setFromObject(model), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-      const k = Math.min((a.size || 1.2) / sz.y, 1.6 / Math.max(sz.x, sz.z));
+      // On a plinth it stays small enough for the plinth. On the floor it can be as large as the room allows
+      const k = PH > 0 ? Math.min((a.size || 1.2) / sz.y, 1.6 / Math.max(sz.x, sz.z)) : Math.min((a.size || 1.2) / sz.y, FREE.includes(R) ? Infinity : Math.min(((R.h || 4.2) - 0.1) / sz.y, 0.8 * Math.min(R.w, R.d) / Math.max(sz.x, sz.z)));
       model.scale.setScalar(k); model.position.set(-c.x * k, -bb.min.y * k, -c.z * k);
       model.traverse(m => { if (m.isMesh && m.material && m.material.map) { m.material.map.encoding = THREE.LinearEncoding; m.material.needsUpdate = true; } });
       holder.add(model); finish(model);
+      if (!PH) {                                 // visitors walk around the whole sculpture
+        const t = holder.rotation.y, w = sz.x * k / 2, d = sz.z * k / 2, c1 = Math.abs(Math.cos(t)), s1 = Math.abs(Math.sin(t)), rx = a.spin ? Math.max(w, d) : w * c1 + d * s1, rz = a.spin ? rx : w * s1 + d * c1;
+        Object.assign(around, {x0: x - rx, x1: x + rx, z0: z - rz, z1: z + rz});
+      }
     }, undefined, () => { console.warn('Could not load ' + a.model + ', showing a test shape instead.'); testShape(); });
   } else testShape();
 }
 
-ART.forEach((a, i) => a.type === 'sculpture' ? addSculpture(a) : addWallWork(a, i));
+ART.forEach((a, i) => a.node ? 0 : a.type === 'sculpture' ? addSculpture(a) : addWallWork(a, i));
 
 // ---- Entrance text and wall texts ------------------------------------------------
 document.title = EXHIBITION.title;
@@ -596,11 +616,11 @@ function wallText(room) {                       // title and text written straig
   const [x, z, ry] = {back: [room.x + at, room.z - hd + o, 0], front: [room.x + at, room.z + hd - o, Math.PI], left: [room.x - hw + o, room.z + at, Math.PI / 2], right: [room.x + hw - o, room.z + at, -Math.PI / 2]}[t.wall || 'back'];
   m.position.set(x, 1.8, z); m.rotation.y = ry; scene.add(m);
 }
-ROOMS.forEach(wallText);
+ROOMS.forEach(r => { if (!FREE.includes(r)) wallText(r); });
 
 // ---- Rooms made in Blender: a model replaces the plain walls and floor (walls, doors and paintings stay as in ROOMS) ----
 ROOMS.forEach(room => {
-  if (!room.model || !gltfLoader) return;
+  if (!room.model || !gltfLoader || FREE.includes(room)) return;
   gltfLoader.load(U(room.model), gltf => {
     const m = gltf.scene; m.position.set(room.x, 0, room.z);
     m.traverse(o => {
@@ -612,9 +632,40 @@ ROOMS.forEach(room => {
   }, undefined, () => console.warn('Could not load ' + room.model + ', using the plain room instead.'));
 });
 
+// ---- Whole spaces made in Blender: the model is the room. Objects with special names are works, speakers and so on (blender.js) ----
+const GROUND = FREE.length ? BLENDER.ground() : null, wallLines = [], mixers = [];
+function flatFloor(x, z) { return ROOMS.some(r => !FREE.includes(r) && Math.abs(x - r.x) <= r.w / 2 + 0.1 && Math.abs(z - r.z) <= r.d / 2 + 0.1) ? 0 : null; }
+function onSurface(a, meshes) {                  // a picture or video that takes the place of the one from Blender
+  const wear = t => { t.flipY = false; meshes.forEach(m => { m.material = new THREE.MeshBasicMaterial({map: t, side: THREE.DoubleSide}); }); };
+  if (a.type === 'video' && a.video) {
+    const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.loop = v.muted = v.playsInline = true; v.preload = 'metadata';
+    v.addEventListener('loadedmetadata', () => { const t = new THREE.VideoTexture(v); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; wear(t); });
+    v.addEventListener('error', () => console.warn('Could not load ' + a.video + '.')); v.src = U(a.video);
+    const p = new THREE.Box3().setFromObject(meshes[0]).getCenter(new THREE.Vector3()); videos.push({a, v, x: p.x, z: p.z});
+  } else if (a.swap && a.img) new THREE.TextureLoader().load(U(a.img), t => { t.anisotropy = maxAniso; wear(t); }, undefined, () => console.warn('Could not load ' + a.img + '.'));
+}
+const spacesReady = Promise.all(FREE.map(room => new Promise(res => gltfLoader.load(U(room.model), gltf => {
+  const m = gltf.scene, shift = room.shift || [0, 0]; m.position.set(room.x + shift[0], 0, room.z + shift[1]);
+  const found = BLENDER.survey(gltf); BLENDER.repaint(m, room.baked, level !== 'low', maxAniso); scene.add(m);
+  found.solid.forEach(GROUND.add);
+  found.sky.forEach(o => { const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).length(); skyFar = Math.min(2000, Math.max(skyFar, b)); });
+  ART.filter(a => a.node && roomOf(a) === room).forEach(a => {
+    const o = m.getObjectByName(a.node); if (!o) return console.warn('The Blender file has no object ' + a.node + '.');
+    const meshes = []; o.traverse(q => { if (q.isMesh) { q.userData = a; picks.push(q); meshes.push(q); } });
+    const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()); dots.push({x: c.x, z: c.z}); if (meshes.length) onSurface(a, meshes);
+  });
+  if (gltf.animations.length) { const mix = new THREE.AnimationMixer(m); gltf.animations.forEach(c => mix.clipAction(c).play()); mixers.push(mix); }
+  res();
+}, undefined, () => { console.warn('Could not load ' + room.model + '.'); room.failed = true; res(); })))).then(() => {
+  FREE.forEach(r => { if (r.failed) box(r.w, 0.1, r.d, 0xc8c4bc, r.x, -0.05, r.z); });       // at least there is a floor to stand on
+  if (FREE.some(r => r.failed)) { toast('A part of this exhibition could not be loaded. Reload the page to try again.'); const ok = flatFloor; flatFloor = (x, z) => { const y = ok(x, z); return y !== null ? y : FREE.some(r => r.failed && Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2) ? 0 : null; }; }
+  if (GROUND) wallLines.push(...GROUND.lines(startAt ? startAt.y || 0 : 0));
+  applyQuality(); drawWalls();
+});
+
 // ---- Controls ---------------------------------------------------------------
 const keys = {};
-let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
+let yaw = startAt ? startAt.turn || 0 : 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
 addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape' && !e.repeat) escape(); if (e.code === 'KeyM') toggleMap(); if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); if ((e.key === '/' || e.code === 'Slash' || e.code === 'KeyT') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openChat(); } if (e.code === 'KeyL' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && talk && $('start').hidden) { e.preventDefault(); talk.key(); } });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -723,7 +774,19 @@ function enterRoom(r) {
   else if (PATH[step] !== r.id) { const k = PATH.indexOf(r.id, step); if (k >= 0) step = k; }
   $('rnext').textContent = !PATH.length ? '' : PATH[step + 1] ? 'Next: ' + ROOMS.find(q => q.id === PATH[step + 1]).name : 'End of the suggested path';
 }
-let curRoom = null;
+let curRoom = null, wallsDrawn = null;
+function drawWalls() {                          // the walls of a Blender space, drawn once
+  if (!wallLines.length) return;
+  wallsDrawn = document.createElement('canvas'); wallsDrawn.width = MW; wallsDrawn.height = MH; const c = wallsDrawn.getContext('2d');
+  c.strokeStyle = '#1d1d1f'; c.lineWidth = 1.5; c.beginPath(); wallLines.forEach(l => { c.moveTo(mx(l[0]), mz(l[1])); c.lineTo(mx(l[2]), mz(l[3])); }); c.stroke();
+}
+function mood(dt) {                              // every room can be darker or brighter, and a Blender space can have its own background colour
+  const r = curRoom || startRoom, k = dt ? Math.min(1, dt * 2) : 1;
+  ambient.intensity += (AMBIENT * (r.light !== undefined ? r.light : 1) - ambient.intensity) * k;
+  scene.background.lerp(MOOD.set(r.free && r.sky || '#e9eaec'), k);
+}
+const MOOD = new THREE.Color();
+mood();
 function hud() {
   const p = cam.position;
   const r0 = ROOMS.find(r => Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.z - r.z) < r.d / 2);
@@ -733,9 +796,10 @@ function hud() {
   ROOMS.forEach(r => {
     const x = mx(r.x - r.w / 2), y = mz(r.z - r.d / 2), w = r.w * sc, h = r.d * sc;
     mg.fillStyle = r === curRoom ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.7)'; mg.fillRect(x, y, w, h);
-    mg.strokeStyle = '#1d1d1f'; mg.lineWidth = 2; mg.strokeRect(x, y, w, h);
+    if (!r.free) { mg.strokeStyle = '#1d1d1f'; mg.lineWidth = 2; mg.strokeRect(x, y, w, h); }
     mg.fillStyle = '#4a4a4f'; mg.font = '11px system-ui,sans-serif'; mg.fillText(r.name, x + 6, y + 15);
   });
+  if (wallsDrawn) mg.drawImage(wallsDrawn, 0, 0);
   mg.strokeStyle = '#fff'; mg.lineWidth = 4;
   ROOMS.forEach(r => (r.doors || []).forEach(d => {
     const hw = r.w / 2, hd = r.d / 2;
@@ -765,6 +829,10 @@ function hud() {
 const WALLSOUND = EXHIBITION.wallSound !== undefined ? EXHIBITION.wallSound : 0.5;   // how much a wall blocks sound (0 to 1)
 function wallBetween(x0, z0, x1, z1) {         // does a wall stand between a speaker and the visitor? (open doorways let sound through)
   const dx = x1 - x0, dz = z1 - z0;
+  if (wallLines.some(l => {                       // not the wall that a speaker itself is built into
+    const ex = l[2] - l[0], ez = l[3] - l[1], d = dx * ez - dz * ex; if (Math.abs(d) < 1e-9) return false;
+    const t = ((l[0] - x0) * ez - (l[1] - z0) * ex) / d, u = ((l[0] - x0) * dz - (l[1] - z0) * dx) / d, far = t * Math.hypot(dx, dz); return t > 0 && t < 1 && u >= 0 && u <= 1 && far > 0.2 && Math.hypot(dx, dz) - far > 0.5;
+  })) return true;
   return wallSolids.some(o => {
     let t0 = 0, t1 = 1;
     for (const [p, d, lo, hi] of [[x0, dx, o.x0, o.x1], [z0, dz, o.z0, o.z1]]) {
@@ -788,13 +856,14 @@ function speakersOf(rm) {                       // a room has a list of speakers
 let spkCount = 0;
 ROOMS.forEach(rm => speakersOf(rm).forEach(sp => {
   const i = spkCount++, x = rm.x + sp.x, z = rm.z + sp.z;
+  speakers.push({room: sp, x, z, i, out: null, pan: null, el: null, started: false});
+  if (sp.hidden) return;                          // it only makes the sound: the shape comes from Blender, or there is none
   const sg = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.3, 0.4), mat(0x1f2023)); body.position.y = 0.65; sg.add(body);
   const woofer = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshBasicMaterial({color: 0x55575c})); woofer.position.set(0, 0.45, 0.205); sg.add(woofer);
   const tweeter = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), new THREE.MeshBasicMaterial({color: 0x55575c})); tweeter.position.set(0, 1.0, 0.205); sg.add(tweeter);
-  sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(rm.x - x, rm.z - z); scene.add(sg);
+  sg.position.set(x, sp.y || 0, z); sg.rotation.y = Math.atan2(rm.x - x, rm.z - z); scene.add(sg);
   solid(x - 0.25, x + 0.25, z - 0.25, z + 0.25);
-  speakers.push({room: sp, x, z, i, out: null, pan: null, el: null, started: false});
 }));
 
 function pad(s) {                              // soft generated test sound (a slow chord)
@@ -1009,7 +1078,7 @@ if (SHOW && CLOUD.showing) talk = TALKS.visit({id: CLOUD.showing, page: 'gallery
   go: (x, z) => {                                 // next to the speaker, looking at them
     for (let i = 0; i < 24; i++) {
       const a = i * 2.4, r = 1.8 + i * 0.06, nx = x + Math.sin(a) * r, nz = z + Math.cos(a) * r;
-      if (ROOMS.some(q => Math.abs(nx - q.x) < q.w / 2 && Math.abs(nz - q.z) < q.d / 2) && !blocked(nx, nz) && !wallBetween(x, z, nx, nz)) { cam.position.x = nx; cam.position.z = nz; yaw = Math.atan2(nx - x, nz - z); pitch = 0; return; }
+      if (ROOMS.some(q => Math.abs(nx - q.x) < q.w / 2 && Math.abs(nz - q.z) < q.d / 2) && canStand(nx, nz) && !wallBetween(x, z, nx, nz)) { cam.position.x = nx; cam.position.z = nz; yaw = Math.atan2(nx - x, nz - z); pitch = 0; return; }
     }
     toast('There is no free place next to the speaker.');
   }});
@@ -1022,7 +1091,7 @@ function drawOthers() {                         // draws the nearest visitors, a
   Object.keys(figures).forEach(id => { if (!show.some(v => v.id === id)) removeFigure(id); });
   show.forEach(v => {
     let f = figures[v.id];
-    if (!f) { f = figures[v.id] = {root: new THREE.Group(), step: 0, pace: 0}; f.root.position.set(v.x, 0, v.z); scene.add(f.root); }
+    if (!f) { f = figures[v.id] = {root: new THREE.Group(), step: 0, pace: 0}; f.root.position.set(v.x, floorUnder(v.x, v.z, feet), v.z); scene.add(f.root); }
     if (f.look !== v.look) { const turn = f.body ? f.body.rotation.y : v.y; if (f.body) VISITORS.discard(f.body); f.body = VISITORS.figure(v.look); f.body.rotation.y = turn; f.root.add(f.body); f.look = v.look; }
     if (f.label !== v.label) { if (f.tag) VISITORS.discard(f.tag); f.tag = VISITORS.nameTag(v.label); f.root.add(f.tag); f.label = v.label; }
     f.v = v;
@@ -1034,7 +1103,7 @@ function animateOthers(dt) {
   if (performance.now() - drawnAt > 500) { drawnAt = performance.now(); drawOthers(); }
   Object.values(figures).forEach(f => {
     const k = Math.min(1, dt * (f.v.via === 'relay' ? 3 : 8));      // visitors we only hear about through others move in fewer, longer steps
-    const p = f.root.position, dx = (f.v.x - p.x) * k, dz = (f.v.z - p.z) * k, went = Math.hypot(dx, dz); p.x += dx; p.z += dz;
+    const p = f.root.position, dx = (f.v.x - p.x) * k, dz = (f.v.z - p.z) * k, went = Math.hypot(dx, dz); p.x += dx; p.z += dz; if (GROUND) p.y += (floorUnder(p.x, p.z, p.y) - p.y) * k;
     const dy = f.v.y - f.body.rotation.y; f.body.rotation.y += Math.atan2(Math.sin(dy), Math.cos(dy)) * k;
     f.step += went * 4.2; f.pace += (Math.min(1, went / Math.max(dt, 0.001) / 1.5) - f.pace) * k; f.body.userData.swing.value = Math.sin(f.step) * f.pace * 0.55;
     f.root.visible = Math.hypot(p.x - cam.position.x, p.z - cam.position.z) > 0.6;                       // do not look at someone from the inside
@@ -1046,7 +1115,7 @@ function startNet() {
   $('pLookBox').append($('face'), $('look')); $('look').hidden = true;                                    // from now on the look is changed in the visitors panel
   for (let i = 0; i < 20; i++) {                // everyone enters at the same spot: stand a little apart
     const x = cam.position.x + (Math.random() - 0.5) * 3, z = cam.position.z + (Math.random() - 0.5) * 2;
-    if (Math.abs(x - startRoom.x) < startRoom.w / 2 - 0.5 && Math.abs(z - startRoom.z) < startRoom.d / 2 - 0.5 && !blocked(x, z)) { cam.position.x = x; cam.position.z = z; break; }
+    if (Math.abs(x - startRoom.x) < startRoom.w / 2 - 0.5 && Math.abs(z - startRoom.z) < startRoom.d / 2 - 0.5 && canStand(x, z) && !(GROUND && wallBetween(cam.position.x, cam.position.z, x, z))) { cam.position.x = x; cam.position.z = z; break; }
   }
   const sc = document.createElement('script'); sc.src = 'net.js';
   sc.onerror = () => console.warn('net.js was not found, so online mode is off.');
@@ -1070,9 +1139,19 @@ function startNet() {
 // ---- Movement and render loop -------------------------------------------------
 const PR = 0.35;   // visitor radius
 function blocked(x, z) { return obstacles.some(o => x > o.x0 - PR && x < o.x1 + PR && z > o.z0 - PR && z < o.z1 + PR); }
+function floorUnder(x, z, y) { if (!GROUND) return 0; const a = GROUND.floor(x, z, y), b = flatFloor(x, z); return a === null ? b === null ? y : b : b === null || b > y + BLENDER.STEP ? a : Math.max(a, b); }
+function canStand(x, z) { if (blocked(x, z)) return false; if (!GROUND) return true; const p = GROUND.walk(x, z, feet, flatFloor); if (!p || Math.hypot(p.x - x, p.z - z) > 0.01 || Math.abs(p.y - feet) > 1) return false; feet = p.y; return true; }
 function tryMove(dx, dz) {
-  const x = cam.position.x + dx, z = cam.position.z + dz;
-  if (!blocked(x, z)) { cam.position.x = x; cam.position.z = z; }
+  let x = cam.position.x + dx, z = cam.position.z + dz; const stuck = blocked(cam.position.x, cam.position.z);        // who stands inside something can always walk out
+  if (GROUND) { const p = GROUND.walk(x, z, feet, flatFloor); if (!p) return; x = p.x; z = p.z; if (blocked(x, z) && !stuck) return; feet = p.y; }
+  else if (blocked(x, z) && !stuck) return;
+  cam.position.x = x; cam.position.z = z;
+}
+let fall = 0;
+function stand(dt) {                             // up stairs smoothly, and down from a ledge like falling
+  const want = feet + EYE, y = cam.position.y;
+  if (y - want > 0.6 || fall) { fall += 9.8 * dt; cam.position.y = Math.max(want, y - fall * dt); if (cam.position.y === want) fall = 0; }
+  else cam.position.y += (want - y) * Math.min(1, dt * 10);
 }
 const clock = new THREE.Clock();
 function loop() {
@@ -1090,14 +1169,15 @@ function loop() {
     tryMove(0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp);
   }
   cam.rotation.set(pitch, yaw, 0);
-  if (ROOMS.length > nLamps) placeLamps();
+  if (GROUND) { stand(dt); mixers.forEach(m => m.update(dt)); }
+  placeLamps(dt); mood(dt);
   hud();
   audioUpdate();
   videoUpdate();
   renderer.render(scene, cam);
 }
 function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
-$('go').disabled = false; $('go').textContent = 'Enter the gallery';
+spacesReady.then(() => { $('go').disabled = false; $('go').textContent = 'Enter the gallery'; });        // right away, unless there is a Blender space to walk on
 if (autoLvl === 'low' && pref === 'auto') { $('liteNote').innerHTML = 'This device looks slow. <a href="lite.html">Open the simple version</a> if the gallery feels choppy.'; }
 $('liteNote').querySelector('a').href = 'lite.html' + location.search;     // keeps ?preview=1, so a draft stays a draft
 addEventListener('resize', resize); resize(); loop();
