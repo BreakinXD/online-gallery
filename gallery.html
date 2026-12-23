@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js?v=5"></script>
+<script src="support.js?v=6"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -52,6 +52,11 @@ canvas{display:block;touch-action:none}
 #qualHud{position:fixed;left:16px;top:126px;z-index:1;padding:4px 10px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;cursor:pointer}
 #qualHud:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 #toast{position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:4;max-width:90%;padding:8px 14px;background:rgba(24,24,26,.85);color:#fff;font:14px system-ui,sans-serif;pointer-events:none}
+#gbBtn{position:fixed;left:16px;top:156px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
+#gbBtn:hover{background:rgba(24,24,26,.85)}
+#gbBtn:focus-visible,#gbClose:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#book{position:fixed;right:0;top:0;bottom:0;z-index:4;width:min(440px,100%);padding:28px 26px;overflow:auto;-webkit-overflow-scrolling:touch;background:#f8f8f6;color:#1d1d1f;box-shadow:0 0 40px rgba(0,0,0,.35)}
+#gbClose{position:absolute;top:14px;right:14px;width:44px;height:44px;border:0;background:none;font-size:28px;line-height:1;cursor:pointer;color:#1d1d1f}
 #start .lite{font-size:14px;margin:18px 0 0;opacity:.85}
 #start .lite a{color:#8ec1ff;margin-right:14px}
 </style>
@@ -62,6 +67,7 @@ canvas{display:block;touch-action:none}
 <button id="mute" hidden>Music on</button>
 <div id="online" hidden></div>
 <button id="qualHud" title="Change the quality (Q)">Quality: Auto</button>
+<button id="gbBtn" hidden>Guestbook</button>
 <div id="topbar" hidden></div>
 <div id="toast" hidden></div>
 <canvas id="map" aria-label="Floor plan"></canvas>
@@ -74,7 +80,7 @@ canvas{display:block;touch-action:none}
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality</li>
+    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery</li>
     <li>The blue dotted line on the map is a suggested path</li>
   </ul>
   <label class="nm" id="nameBox">Your name (other visitors see it above your head)<input id="myName" maxlength="16" autocomplete="off"></label>
@@ -93,10 +99,13 @@ canvas{display:block;touch-action:none}
   <dl><dt>Price</dt><dd id="price"></dd><dt>Contact</dt><dd id="contact"></dd></dl>
 </aside>
 
+<aside id="book" hidden role="dialog" aria-label="Guestbook"><div id="guestbook"></div><button id="gbClose" aria-label="Close guestbook">×</button></aside>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="config.js?v=5"></script>
-<script src="cloud.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="cloud.js?v=6"></script>
+<script src="guestbook.js?v=6"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -494,7 +503,7 @@ ROOMS.forEach(room => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); });
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') closeBook(); });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -524,6 +533,21 @@ function openInfo(a) {
 }
 function closeInfo() { $('info').hidden = true; infoOpen = false; }
 $('close').addEventListener('click', closeInfo);
+
+// ---- Guestbook: only for exhibitions that were published online. The button shows up once the database answers. ----
+let bookOpen = false;
+function openBook() {
+  if ($('gbBtn').hidden || !$('start').hidden) return;
+  if (document.exitPointerLock) document.exitPointerLock();
+  closeInfo(); for (const k in keys) keys[k] = false;
+  $('book').hidden = false; bookOpen = true; $('gbClose').focus();
+}
+function closeBook() { if (!bookOpen) return; $('book').hidden = true; bookOpen = false; $('gbBtn').blur(); }
+$('gbBtn').addEventListener('click', openBook);
+$('gbClose').addEventListener('click', closeBook);
+$('book').addEventListener('keydown', e => { if (e.code === 'Escape') closeBook(); e.stopPropagation(); });        // typing must not walk around or switch the music
+if (SHOW && CLOUD.showing) GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'gallery.html?show=' + SHOW, ready: () => { $('gbBtn').hidden = false; },
+  counted: n => { $('gbBtn').textContent = 'Guestbook' + (n ? ' (' + n + ')' : ''); }});
 $('go').addEventListener('click', () => { $('start').hidden = true; startAudio(); startNet(); lockMouse(); });
 
 document.querySelectorAll('#pad button').forEach(b => {
@@ -785,7 +809,7 @@ function loop() {
   watchFps();
   spinners.forEach(o => { o.rotation.y += dt * 0.5; });
   animateOthers(dt);
-  if (!infoOpen && $('start').hidden) {
+  if (!infoOpen && !bookOpen && $('start').hidden) {
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
     yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 1.8 * dt;

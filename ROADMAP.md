@@ -33,7 +33,7 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 
 ## Phase E: artists, competition, rentals
 - [x] E1. Artists upload their own work
-- [ ] E2. Guestbook and comments
+- [x] E2. Guestbook and comments
 - [ ] E3. Weekly competition: submissions, 50% community votes, 50% jury votes, winners hang in the gallery, protection against fake accounts
 - [ ] E4. Rent a gallery: small, medium, large, premium (limits on rooms, size and number of works), and a price to enter an exhibition
 

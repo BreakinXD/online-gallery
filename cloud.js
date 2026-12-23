@@ -74,6 +74,10 @@ var CLOUD = (function () {
     galleries: function (offset, done) { post('/rest/v1/rpc/list_galleries', {p_offset: offset}, '', done); },
     // The private galleries this account is invited to, and its own. done(error, list)
     privateGalleries: function (done) { token(function (t) { if (!t) return done(new Error('Not logged in')); post('/rest/v1/rpc/list_private_galleries', {}, t, done); }); },
+    // The guestbook. done(error, answer): on an error, answer.message may say why
+    comments: function (id, before, done) { token(function (t) { post('/rest/v1/rpc/list_comments', {p_id: id, p_before: before || null}, t, done); }); },
+    addComment: function (id, name, text, done) { token(function (t) { post('/rest/v1/rpc/add_comment', {p_id: id, p_name: name, p_body: text}, t, done); }); },
+    removeComment: function (id, done) { token(function (t) { post('/rest/v1/rpc/remove_comment', {p_id: id}, t, done); }); },
     // done({id of the gallery: address of its picture})
     covers: function (cards, done) {
       var names = [], i, secret = false;
@@ -98,6 +102,7 @@ var CLOUD = (function () {
         if (!s) return done('There is no exhibition at this address. Check the link, or ask the person who sent it.');
         if (s.status === 'soon') return done('"' + s.title + '" opens on ' + when(s.opens_at) + '.');
         if (s.status !== 'open') return done('"' + s.title + '" closed on ' + when(s.closes_at) + '.');
+        CLOUD.showing = s.id;                     // for the guestbook
         CLOUD.room = 'show-' + s.id;              // where visitors of this exhibition meet. The id of a private one is only known to its guests
         addresses(s, who, function (e2, map) {
           if (e2) return done(failed);

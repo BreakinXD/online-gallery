@@ -20,11 +20,12 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `files.js`: checks and shrinks files, used by the editor, `works.html` and `my.html`
 - `config.js`: the address and public key of your Supabase project
 - `cloud.js`: lists published galleries and opens them (`gallery.html?show=...`)
+- `guestbook.js`: the guestbook, used by `gallery.html`, `lite.html` and `my.html`
 - `supabase.js`: the Supabase library (version 2.121.0, MIT licence), used by the editor and `my.html`
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `account.js` or `account.css`: raise the number in `?v=5` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `account.js` or `account.css`: raise the number in `?v=6` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 
@@ -129,6 +130,14 @@ With a Supabase project connected, exhibitions can live in an account instead of
 
 - An artist's works are private: only the artist and the owner of an exhibition they sent them to can see them.
 - If an artist deletes a work you already hung, your exhibition keeps its copy. Delete the work in the editor to take it down.
+
+**Guestbook**
+
+- Every published gallery has one: press **Guestbook** (or G) in the 3D gallery, or scroll to the end of the simple version. This website's own exhibition (`exhibition.json`) has none, because it is not published from an account.
+- Everyone who can visit the gallery can read it. Writing needs an account, with a name the person types and up to 1000 characters.
+- People can remove their own messages. You can remove any message in your galleries, there or with **Guestbook** on `my.html`, which also works while a gallery is closed. The gallery owner (the first account) can also remove messages in other people's galleries, if they can visit them.
+- Messages written while a gallery was private stay hidden from other visitors if you open it for everyone.
+- One account can write 10 messages an hour (`comments_per_hour` in the `limits` table).
 
 **Good to know**
 

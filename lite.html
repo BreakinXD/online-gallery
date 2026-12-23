@@ -51,10 +51,12 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
   <noscript><p>This page needs JavaScript to list the works. Please turn it on in your browser's settings.</p></noscript>
 </div>
 <div id="list"></div>
+<div class="in" id="guestbook" style="display:none"></div>
 
-<script src="support.js?v=5"></script>
-<script src="config.js?v=5"></script>
-<script src="cloud.js?v=5"></script>
+<script src="support.js?v=6"></script>
+<script src="config.js?v=6"></script>
+<script src="cloud.js?v=6"></script>
+<script src="guestbook.js?v=6"></script>
 <script>
 (function () {
   'use strict';
@@ -95,6 +97,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
           if (login) { var l = add(add($('msg').parentNode, 'p'), 'a', '', 'Log in'); l.href = 'my.html'; l.onclick = function () { try { localStorage.setItem('gallery-next', 'lite.html?show=' + slug); } catch (e2) {} }; }
           $('mode').style.display = 'none'; $('msg').innerHTML = ''; $('msg').appendChild(document.createTextNode(message)); return; }
         files = f; show(e);
+        GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'lite.html?show=' + slug, ready: function () { $('guestbook').style.display = ''; }});
       });
       return;
     }

@@ -1,4 +1,4 @@
--- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists).
+-- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks).
 -- In Supabase: SQL Editor > New query > paste this whole file > Run. It is safe to run again after an update.
 -- Create your own account on my.html before you run it: the first account becomes the gallery owner. The result at the end shows who that is.
 
@@ -10,6 +10,7 @@ create table if not exists public.limits (
 );
 alter table public.limits add column if not exists max_works int not null default 50;                    -- works per artist, on works.html
 alter table public.limits add column if not exists anyone_can_publish boolean not null default false;    -- true: publishing needs no approval
+alter table public.limits add column if not exists comments_per_hour int not null default 10;            -- guestbook entries per person, against spam
 insert into public.limits default values on conflict do nothing;
 
 -- ---- Who may publish. The gallery owner approves people on my.html. Everyone else can still make private drafts. ----
@@ -104,6 +105,19 @@ create table if not exists public.submissions (
 );
 create index if not exists submissions_exhibition on public.submissions (exhibition_id);
 
+-- ---- Guestbook entries of published galleries. Visitors only ever get the name, text and date, never the account behind them. ----
+create table if not exists public.comments (
+  id uuid primary key default gen_random_uuid(),
+  exhibition_id uuid not null references public.exhibitions (id) on delete cascade,
+  author uuid not null references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 40),
+  body text not null check (char_length(body) between 1 and 1000),
+  private boolean not null,                                   -- written while the gallery was private: stays hidden from new visitors if the gallery opens for everyone
+  created_at timestamptz not null default now()
+);
+create index if not exists comments_exhibition on public.comments (exhibition_id, created_at desc);
+create index if not exists comments_author on public.comments (author, created_at);
+
 create or replace function public.set_updated_at() returns trigger language plpgsql set search_path = '' as $$
 begin new.updated_at := clock_timestamp(); return new; end $$;
 drop trigger if exists exhibitions_updated on public.exhibitions;
@@ -155,6 +169,12 @@ create or replace function public.work_file_sent_to_me(p_name text) returns bool
   select exists (select 1 from public.works w where w.owner::text = split_part(p_name, '/', 1) and w.file = split_part(p_name, '/', 2) and public.work_sent_to_me(w.id))
 $$;
 
+-- Is this gallery published and open, and may this visitor see it? The same rules as for its files.
+create or replace function public.can_see_gallery(p_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.publications p join public.exhibitions e on e.id = p.exhibition_id
+    where p.exhibition_id = p_id and public.may_publish(e.owner) and public.is_open(p.opens_at, p.closes_at) and public.may_visit(p_id))
+$$;
+
 -- ---- Who can do what ----
 alter table public.limits enable row level security;
 alter table public.exhibitions enable row level security;
@@ -164,7 +184,8 @@ alter table public.works enable row level security;
 alter table public.invitations enable row level security;
 alter table public.submissions enable row level security;
 alter table public.guests enable row level security;
-revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.works, public.invitations, public.submissions, public.guests from anon, authenticated;
+alter table public.comments enable row level security;                -- no rules: only the functions below can read or change it
+revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.works, public.invitations, public.submissions, public.guests, public.comments from anon, authenticated;
 grant select on public.limits to authenticated;
 grant select, delete on public.exhibitions to authenticated;
 grant insert (title, data, files), update (title, data, files) on public.exhibitions to authenticated;
@@ -319,11 +340,54 @@ create or replace function public.get_exhibition(p_slug text) returns json langu
   from public.publications p join public.exhibitions e on e.id = p.exhibition_id where p.slug = p_slug and public.may_publish(e.owner)
 $$;
 
+-- ---- The guestbook. Everyone who can see the gallery reads it, and people who are logged in can write. ----
+-- Entries can be removed by the person who wrote them, the person whose gallery it is, and the owner of the whole site (in galleries they can see).
+create or replace function public.can_moderate(p_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select public.owns_exhibition(p_id::text) or (public.publishing_status() = 'owner' and public.can_see_gallery(p_id))
+$$;
+create or replace function public.list_comments(p_id uuid, p_before timestamptz default null) returns json language plpgsql stable security definer set search_path = '' as $$
+declare moderator boolean := public.can_moderate(p_id); visible boolean := public.can_see_gallery(p_id); secret boolean;
+begin
+  if not visible and not moderator then return null; end if;
+  select p.private into secret from public.publications p where p.exhibition_id = p_id;
+  return (with readable as (
+    select c.*, coalesce(c.author = auth.uid(), false) as mine, c.private and not coalesce(secret, true) as hidden
+    from public.comments c where c.exhibition_id = p_id
+  ), allowed as (select * from readable r where not r.hidden or r.mine or moderator),
+  page as (select * from allowed a where p_before is null or a.created_at < p_before order by a.created_at desc limit 31)
+  select json_build_object('count', (select count(*) from allowed), 'can_write', visible and auth.uid() is not null, 'more', (select count(*) > 30 from page),
+    'list', (select coalesce(json_agg(json_build_object('id', x.id, 'name', x.name, 'body', x.body, 'created_at', x.created_at, 'host', x.author = e.owner,
+      'hidden', x.hidden, 'mine', x.mine, 'can_remove', x.mine or moderator) order by x.created_at desc), '[]')
+      from (select * from page order by created_at desc limit 30) x join public.exhibitions e on e.id = x.exhibition_id)));
+end $$;
+create or replace function public.add_comment(p_id uuid, p_name text, p_body text) returns json language plpgsql security definer set search_path = '' as $$
+declare who text := trim(regexp_replace(p_name, '\s+', ' ', 'g')); words text := regexp_replace(regexp_replace(p_body, '^\s+|\s+$', '', 'g'), '\n\s*\n\s*', E'\n\n', 'g');
+begin
+  if not exists (select 1 from auth.users u where u.id = auth.uid() and u.email_confirmed_at is not null) then raise exception 'Log in to write in the guestbook.'; end if;
+  if not public.can_see_gallery(p_id) then raise exception 'This gallery is not open at the moment.'; end if;
+  if coalesce(who, '') = '' or coalesce(words, '') = '' then raise exception 'Fill in a name and a message.'; end if;
+  if char_length(who) > 40 or char_length(words) > 1000 then raise exception 'The name can have 40 characters and the message 1000.'; end if;
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text));             -- one at a time per person, so the limit below holds
+  if (select count(*) from public.comments c where c.author = auth.uid() and c.created_at > now() - interval '1 hour') >= (select comments_per_hour from public.limits) then
+    raise exception 'You have written a lot in the last hour. Try again later.';
+  end if;
+  insert into public.comments (exhibition_id, author, name, body, private) select p_id, auth.uid(), who, words, p.private from public.publications p where p.exhibition_id = p_id;
+  return 'true';
+end $$;
+create or replace function public.remove_comment(p_id uuid) returns json language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.comments c where c.id = p_id and (c.author = auth.uid() or public.can_moderate(c.exhibition_id));
+  return to_json(found);
+end $$;
+
 revoke execute on function public.set_updated_at(), public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(),
   public.is_open(timestamptz, timestamptz), public.file_is_on_show(text), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]), public.get_exhibition(text),
   public.may_visit(uuid), public.gallery_card(public.publications), public.list_galleries(int), public.list_private_galleries(), public.set_main_gallery(uuid),
   public.may_publish(uuid), public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(),
-  public.list_people(), public.set_publisher(uuid, boolean), public.get_invitation(uuid), public.send_work(uuid, uuid) from public, anon, authenticated;
+  public.list_people(), public.set_publisher(uuid, boolean), public.get_invitation(uuid), public.send_work(uuid, uuid),
+  public.can_see_gallery(uuid), public.can_moderate(uuid), public.list_comments(uuid, timestamptz), public.add_comment(uuid, text, text), public.remove_comment(uuid) from public, anon, authenticated;
+grant execute on function public.add_comment(uuid, text, text), public.remove_comment(uuid) to authenticated;
+grant execute on function public.list_comments(uuid, timestamptz) to anon, authenticated;
 grant execute on function public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(),
   public.list_people(), public.set_publisher(uuid, boolean), public.send_work(uuid, uuid) to authenticated;
 grant execute on function public.get_invitation(uuid) to anon, authenticated;

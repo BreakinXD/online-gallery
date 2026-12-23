@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My exhibitions</title>
-<link rel="stylesheet" href="account.css?v=5">
+<link rel="stylesheet" href="account.css?v=6">
 </head>
 <body>
 <main>
@@ -37,11 +37,12 @@
   </div>
 </main>
 
-<script src="config.js?v=5"></script>
-<script src="cloud.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="cloud.js?v=6"></script>
+<script src="guestbook.js?v=6"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=5"></script>
-<script src="account.js?v=5"></script>
+<script src="files.js?v=6"></script>
+<script src="account.js?v=6"></script>
 <script>
 'use strict';
 const linkOf = slug => new URL('gallery.html?show=' + slug, here).href;
@@ -186,6 +187,7 @@ function card(r, p, guests, lastHost, inv, waiting) {
     make('p', {className: 'small', textContent: 'Send this link to the artists you want to invite. They log in, upload their work and send it to this exhibition. You then hang it or decline it in the editor, under "Works from artists".'}),
     make('div', {className: 'bar'}, btn('Copy link for artists', '', async () => { await navigator.clipboard.writeText(artistLink); say('Link for artists copied.'); }),
       btn('Stop taking works', 'danger', async () => { if (!confirm('Stop taking works? The link for artists stops working. Works you already received stay.')) return; must(await sb.from('invitations').delete().eq('exhibition_id', r.id)); await list(); say('"' + r.title + '" no longer takes works.'); })));
+  const book = make('div', {className: 'pub', hidden: true});
   if (waiting) state.append(make('br'), waiting + (waiting === 1 ? ' work' : ' works') + ' from artists to look at. Press Edit to see ' + (waiting === 1 ? 'it' : 'them') + '.');
   box.append(make('h2', {textContent: r.title}), state, make('div', {className: 'bar'},
     btn('Edit', 'primary', async () => { location.href = 'editor.html?id=' + r.id; }),
@@ -197,13 +199,14 @@ function card(r, p, guests, lastHost, inv, waiting) {
       if (!inv) { must(await sb.from('invitations').insert({exhibition_id: r.id})); invited = r.id; await list(); invited = ''; say('"' + r.title + '" now takes works. Send the link below to your artists.'); return; }
       artists.hidden = !artists.hidden;
     }),
-    ...(p ? [btn('Copy link', '', async () => { await navigator.clipboard.writeText(linkOf(p.slug)); say('Link copied.'); })] : []),
+    ...(p ? [btn('Copy link', '', async () => { await navigator.clipboard.writeText(linkOf(p.slug)); say('Link copied.'); }),
+      btn('Guestbook', '', async () => { book.hidden = !book.hidden; if (!book.hidden) GUESTBOOK.open(book, r.id, {page: 'my.html', missing: () => { book.hidden = true; say('The database needs an update: run supabase/schema.sql again in Supabase.', true); }}); })] : []),
     btn('Delete', 'danger', async () => {
       if (!confirm('Delete "' + r.title + '" and its files? This cannot be undone.' + (p ? ' Its public link stops working too.' : ''))) return;
       const store = sb.storage.from('exhibitions'); let files;
       while ((files = must(await store.list(r.id, {limit: 1000}))).length) { if (!must(await store.remove(files.map(f => r.id + '/' + f.name))).length) throw new Error('The files could not be deleted. Try again.'); }
       must(await sb.from('exhibitions').delete().eq('id', r.id)); await list(); say('Deleted "' + r.title + '".');
-    })), form, artists);
+    })), form, artists, book);
   return box;
 }
 $('add').onclick = () => run($('add'), async () => {
