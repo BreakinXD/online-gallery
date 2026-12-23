@@ -53,10 +53,11 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
 <div id="list"></div>
 <div class="in" id="guestbook" style="display:none"></div>
 
-<script src="support.js?v=6"></script>
-<script src="config.js?v=6"></script>
-<script src="cloud.js?v=6"></script>
-<script src="guestbook.js?v=6"></script>
+<script src="support.js?v=7"></script>
+<script src="config.js?v=7"></script>
+<script src="cloud.js?v=7"></script>
+<script src="winners.js?v=7"></script>
+<script src="guestbook.js?v=7"></script>
 <script>
 (function () {
   'use strict';
@@ -96,7 +97,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
         if (message) {
           if (login) { var l = add(add($('msg').parentNode, 'p'), 'a', '', 'Log in'); l.href = 'my.html'; l.onclick = function () { try { localStorage.setItem('gallery-next', 'lite.html?show=' + slug); } catch (e2) {} }; }
           $('mode').style.display = 'none'; $('msg').innerHTML = ''; $('msg').appendChild(document.createTextNode(message)); return; }
-        files = f; show(e);
+        files = f; WINNERS.add(e, slug, files, function () { show(e); });
         GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'lite.html?show=' + slug, ready: function () { $('guestbook').style.display = ''; }});
       });
       return;
@@ -105,7 +106,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       var j = null; try { j = JSON.parse(x.responseText); } catch (e) {}
-      if (j && j.rooms) show(j); else loadOld();
+      if (j && j.rooms) WINNERS.add(j, '', files, function () { show(j); }); else loadOld();
     };
     try { x.open('GET', 'exhibition.json?v=' + new Date().getTime(), true); x.send(); } catch (e) { loadOld(); }
   }

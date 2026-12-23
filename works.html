@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My works</title>
-<link rel="stylesheet" href="account.css?v=6">
+<link rel="stylesheet" href="account.css?v=7">
 </head>
 <body>
 <main>
-  <div class="bar head"><h1>My works</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="my.html">My exhibitions</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
+  <div class="bar head"><h1>My works</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="my.html">My exhibitions</a><a href="compete.html">Competition</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
   <section class="panel" id="invite" hidden><h2 id="inviteTitle"></h2><p style="margin:8px 0 0" id="inviteText"></p></section>
   <p id="msg" role="status">Loading...</p>
   <button class="primary" id="login" hidden>Log in or create an account</button>
@@ -31,11 +31,11 @@
   </div>
 </main>
 
-<script src="config.js?v=6"></script>
-<script src="cloud.js?v=6"></script>
+<script src="config.js?v=7"></script>
+<script src="cloud.js?v=7"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=6"></script>
-<script src="account.js?v=6"></script>
+<script src="files.js?v=7"></script>
+<script src="account.js?v=7"></script>
 <script>
 'use strict';
 // Artists keep their works here and send them to exhibitions. An address ending in ?for=code comes from an exhibition that takes works.
@@ -72,7 +72,7 @@ function card(w, url, sent) {
   const buttons = make('div', {className: 'bar'});
   if (invitedTo && !sent.some(s => s.exhibition_id === invitedTo.id)) buttons.append(btn('Send to "' + invitedTo.title + '"', 'primary', async () => { must(await sb.rpc('send_work', {p_code: code, p_work: w.id})); await list(); say('Sent "' + w.title + '". You can see the answer here.'); }));
   buttons.append(btn('Edit label', '', async () => openForm(w)), btn('Delete', 'danger', async () => {
-    if (!confirm('Delete "' + w.title + '"? This cannot be undone.' + (sent.some(s => s.status === 'accepted') ? ' An exhibition that accepted it keeps its own copy. Ask the exhibition to take it down.' : ''))) return;
+    if (!confirm('Delete "' + w.title + '"? This cannot be undone. If it is in the weekly competition or won it, it disappears there and in the main gallery too.' + (sent.some(s => s.status === 'accepted') ? ' An exhibition that accepted it keeps its own copy. Ask the exhibition to take it down.' : ''))) return;
     if (!works.some(o => o !== w && o.file === w.file)) must(await store().remove([pathOf(w)]));
     must(await sb.from('works').delete().eq('id', w.id)); await list(); say('Deleted "' + w.title + '".');
   }));

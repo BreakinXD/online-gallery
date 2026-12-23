@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly competition</title>
+<link rel="stylesheet" href="account.css?v=7">
+<style>
+main{max-width:1080px}
+section{margin-bottom:48px}
+section>h2{margin-bottom:6px}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:28px 20px;margin-top:20px}
+.item{min-width:0;overflow-wrap:anywhere}
+.look{display:block;width:100%;padding:0;border:0;background:#dededa;height:230px;margin-bottom:10px}
+.look:hover{background:#d4d4cf}
+.look img{display:block;width:100%;height:100%;object-fit:contain}
+.item b{display:block;line-height:1.3}
+.item .small{display:block;margin-bottom:10px}
+.item button.on{background:#1f56ad;border-color:#1f56ad;color:#fff}
+.item label{margin:0;color:#1d1d1f}
+.panel .bar label{margin:0}
+#pick{width:auto;max-width:100%;min-width:220px;margin:0}
+#big{max-width:min(1100px,94vw);max-height:94vh;padding:20px;border:0;border-radius:4px;overflow:auto}
+#big::backdrop{background:rgba(16,18,20,.82)}
+#big img{display:block;max-width:100%;max-height:72vh;margin:0 auto 14px}
+#owner h3{font-size:16px;margin:24px 0 4px}
+#owner .four{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 16px;align-items:end}
+#owner .row img{width:56px;height:56px;object-fit:contain;background:#ecece8;flex:none}
+#owner .row .what{flex:1;min-width:180px}
+</style>
+</head>
+<body>
+<main>
+  <div class="bar head"><h1>Weekly competition</h1><div class="bar"><a href="index.html">Home</a><a href="works.html">My works</a><span class="small" id="email"></span><button id="login" hidden>Log in</button><button id="out" hidden>Log out</button></div></div>
+  <p id="intro" hidden></p>
+  <p id="msg" role="status">Loading...</p>
+
+  <section id="vote" hidden><h2 id="voteTitle"></h2><p id="voteText"></p><div class="wall" id="voteList"></div></section>
+  <section id="enter" hidden>
+    <h2>Enter your work</h2><p id="enterText"></p>
+    <div class="bar" id="enterBar"><select id="pick" aria-label="Work to enter"></select><button class="primary" id="enterBtn">Enter this work</button><a href="works.html">Upload a new work</a></div>
+    <div id="mine" style="margin-top:16px"></div>
+  </section>
+  <section id="results" hidden><h2>Winners</h2><div id="resultList"></div></section>
+
+  <section class="panel" id="owner" hidden>
+    <h2>Run the competition</h2>
+    <p class="small">Only you, the gallery owner, see this part.</p>
+    <div class="bar"><button id="start"></button><span class="small" id="startText"></span></div>
+    <h3>Jury</h3>
+    <p class="small">Judges give each work a score from 1 to 10. A work that a judge skips counts as 0 from that judge. Until someone in the jury gives a score, the visitors decide alone.</p>
+    <div id="judges"></div>
+    <form class="bar" id="judgeForm"><input id="judgeMail" type="email" placeholder="Email address of an account" aria-label="Email address of the new judge" required style="flex:1;min-width:200px;margin:0"><button>Add judge</button></form>
+    <h3>Settings</h3>
+    <form id="settings">
+      <div class="four">
+        <label>Winners per round <input id="s_winners" type="number" min="1" max="10" required></label>
+        <label>Jury's share of the points, in % <input id="s_jury_share" type="number" min="0" max="100" required></label>
+        <label>Works per artist and round <input id="s_entries_each" type="number" min="1" max="10" required></label>
+        <label>Votes per visitor and round <input id="s_votes_each" type="number" min="1" max="20" required></label>
+        <label>Hours before a new account can vote <input id="s_min_account_hours" type="number" min="0" max="720" required></label>
+        <label>Rounds whose winners hang in the main gallery <input id="s_hang_rounds" type="number" min="1" max="26" required></label>
+        <label>Day on which rounds change <select id="s_turn_day"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="7">Sunday</option></select></label>
+      </div>
+      <p class="small">New settings count from now on. Dates that are already set for a round stay as they are.</p>
+      <button id="saveSettings">Save settings</button>
+    </form>
+    <h3>Works</h3>
+    <p class="small">New works appear here first, before the voting starts. Take out what does not belong here.</p>
+    <div id="works"></div>
+    <h3>Who voted in this round</h3>
+    <p class="small">Many accounts from one internet connection can be one person with fake accounts, but also a family or a school. You cannot see what someone voted for.</p>
+    <div id="voters"></div>
+  </section>
+</main>
+<dialog id="big"><img id="bigImg" alt=""><h2 id="bigTitle"></h2><p class="small" id="bigBy"></p><p id="bigAbout" style="white-space:pre-line"></p><button id="bigClose">Close</button></dialog>
+
+<script src="config.js?v=7"></script>
+<script src="cloud.js?v=7"></script>
+<script src="supabase.js"></script>
+<script src="account.js?v=7"></script>
+<script>
+'use strict';
+// The weekly competition. The rules and the counting are in supabase/schema.sql, this page only shows them and sends votes, scores and entries.
+const SETTINGS = ['winners', 'jury_share', 'entries_each', 'votes_each', 'min_account_hours', 'hang_rounds', 'turn_day'];
+let user = null, state = null, address = {};
+const many = (n, one) => n + ' ' + one + (+n === 1 ? '' : 's'), when = CLOUD.when, by = w => [w.artist, w.year, w.medium].filter(Boolean).join(', ');
+const btn = (textContent, className, work) => { const b = make('button', {textContent, className, type: 'button'}); b.onclick = () => run(b, work); return b; };
+async function sign(files) {                     // the pictures are private files, so each one needs a temporary address
+  const ask = [...new Set(files)].filter(f => !address[f]);
+  if (ask.length) must(await sb.storage.from('works').createSignedUrls(ask, 6 * 3600)).forEach(u => { if (u.signedUrl) address[u.path] = u.signedUrl; });
+}
+function picture(w) {
+  const b = make('button', {className: 'look', type: 'button', ariaLabel: 'Look at ' + w.title});
+  if (address[w.file]) b.append(make('img', {src: address[w.file], alt: '', loading: 'lazy'}));
+  b.onclick = () => { $('bigImg').src = address[w.file] || ''; $('bigImg').alt = w.title; $('bigTitle').textContent = w.title; $('bigBy').textContent = by(w); $('bigAbout').textContent = w.about || ''; $('big').showModal(); };
+  return b;
+}
+$('bigClose').onclick = () => $('big').close();
+$('big').onclick = e => { if (e.target === $('big')) $('big').close(); };
+
+// ---- Voting ----
+const left = () => state.votes_each - state.voting.works.filter(w => w.voted).length;
+function voteText() {
+  const v = state.voting, own = {login: 'Log in to vote.', email: 'Confirm your email address to vote.', mail: 'Accounts with a throwaway email address cannot vote.', twin: 'Another account with your email address has already voted in this round.',
+    new: 'To keep fake accounts out, a new account has to wait a little. Yours can vote from ' + when(v.can_vote_from) + '.'}[v.problem];
+  if (v.problem === 'judge') return 'You are in the jury. Give every work a score from 1 to 10. A work without a score counts as 0. You scored ' + v.works.filter(w => w.score).length + ' of ' + v.works.filter(w => !w.mine).length + '.';
+  return own || 'You have ' + many(state.votes_each, 'vote') + ', each for a different work. ' + (left() ? many(left(), 'vote') + ' left.' : 'You used all of them. Take one back to change your mind.');
+}
+function drawVotes() {
+  const v = state.voting; $('vote').hidden = !v || !v.works.length; if (!v || !v.works.length) return;
+  $('voteTitle').textContent = 'Vote until ' + when(v.until); $('voteText').textContent = voteText();
+  $('voteList').replaceChildren(...v.works.map(w => {
+    const item = make('div', {className: 'item'}, picture(w), make('b', {textContent: w.title}), make('span', {className: 'small', textContent: by(w)}));
+    if (w.mine) item.append(make('span', {className: 'small', textContent: 'Your work'}));
+    else if (v.problem === 'judge') {
+      const s = make('select', {}, make('option', {value: '', textContent: 'No score yet'}), ...Array.from({length: 10}, (_, i) => make('option', {value: String(10 - i), textContent: String(10 - i)})));
+      s.value = w.score || '';
+      s.onchange = () => run(s, async () => {
+        try { must(await sb.rpc('score_entry', {p_entry: w.id, p_score: s.value ? +s.value : null})); } catch (e) { s.value = w.score || ''; throw e; }
+        w.score = s.value ? +s.value : null; $('voteText').textContent = voteText(); say('');
+      });
+      item.append(make('label', {}, 'Your score', s));
+    } else if (v.problem === 'login') item.append(btn('Log in to vote', '', async () => logIn()));
+    else if (!v.problem) {
+      const b = btn(w.voted ? 'Voted. Take back' : 'Vote', w.voted ? 'on' : '', async () => {
+        must(await sb.rpc('cast_vote', {p_entry: w.id, p_on: !w.voted})); w.voted = !w.voted; say(''); drawVotes();
+        const again = [...$('voteList').querySelectorAll('[data-id]')].find(x => x.dataset.id === w.id); if (again) again.focus();
+      });
+      b.dataset.id = w.id; b.setAttribute('aria-pressed', String(w.voted));
+      setTimeout(() => { if (!w.voted && !left()) b.disabled = true; }, 0);
+      item.append(b);
+    }
+    return item;
+  }));
+}
+
+// ---- Entering ----
+async function drawEnter() {
+  const e = state.entering, mine = state.mine; $('enter').hidden = !e && !mine.length;
+  $('enterText').textContent = !e ? 'The competition does not take new works at the moment.' : 'This round takes works until ' + when(e.until) + ', and then the voting starts. ' + (e.count ? many(e.count, 'work') + ' so far. ' : '') +
+    'You can enter ' + many(state.entries_each, 'work') + ' per round: a painting, drawing, digital image or photograph.' + (!user ? ' Log in to take part.' : state.judge ? ' You are in the jury, so you cannot enter your own.' : '');
+  $('enterBar').hidden = true;
+  if (user && e && !state.judge) {
+    const works = must(await sb.from('works').select('id,title,type').eq('owner', user.id).in('type', ['', 'photo']).order('created_at', {ascending: false}));
+    const open = works.filter(w => !mine.some(m => m.work_id === w.id && (m.round === e.round || m.won)));
+    $('pick').replaceChildren(...open.map(w => make('option', {value: w.id, textContent: w.title}))); $('pick').hidden = $('enterBtn').hidden = !open.length;
+    $('enterBar').hidden = mine.filter(m => m.round === e.round).length >= state.entries_each;
+  }
+  $('mine').replaceChildren(...mine.map(m => {
+    const t = m.removed ? 'Taken out by the gallery' : m.state === 'entered' ? 'Entered, the voting starts on ' + when(e.until) : m.state === 'voting' ? 'In the voting now' :
+      (m.place ? 'Place ' + m.place + ' with ' + m.points + ' points' : 'No points') + ' (' + many(m.votes || 0, 'vote') + (+m.jury ? ', jury ' + m.jury + ' of 10' : '') + ')' + (m.won ? '. It hangs in the main gallery!' : '');
+    const row = make('div', {className: 'bar row'}, make('span', {}, make('b', {textContent: m.title}), make('br'), make('span', {className: 'small', textContent: 'Round ' + m.round + ': ' + t})));
+    if (m.state === 'entered' && !m.removed) row.append(btn('Take back', '', async () => { must(await sb.rpc('withdraw_entry', {p_entry: m.id})); await load(); say('Took "' + m.title + '" back.'); }));
+    return row;
+  }));
+}
+$('enterBtn').onclick = () => run($('enterBtn'), async () => {
+  const title = $('pick').selectedOptions[0].textContent;
+  must(await sb.rpc('enter_competition', {p_work: $('pick').value})); await load(); say('"' + title + '" takes part. You can take it back until the voting starts.');
+});
+
+// ---- Results ----
+function drawResults() {
+  $('results').hidden = !state.results.length;
+  $('resultList').replaceChildren(...state.results.map(r => {
+    const who = !r.works.length ? 'Nobody won this round.' : [r.voters ? many(r.voters, 'visitor') : '', r.judges ? many(r.judges, 'judge') : ''].filter(Boolean).join(' and ') + ' voted.';
+    return make('div', {style: 'margin-top:20px'}, make('b', {textContent: 'Round ' + r.round + ', ended on ' + when(r.ended)}), make('div', {className: 'small', textContent: who}),
+      make('div', {className: 'wall'}, ...r.works.map(w => make('div', {className: 'item'}, picture(w), make('b', {textContent: w.place + '. ' + w.title}), make('span', {className: 'small'}, by(w), make('br'), w.points + ' points: ' + many(w.votes, 'vote') + (+w.jury ? ', jury ' + w.jury + ' of 10' : ''))))));
+  }));
+}
+
+// ---- For the gallery owner ----
+async function drawOwner() {
+  $('owner').hidden = !state.owner; if (!state.owner) return;
+  const a = must(await sb.rpc('competition_admin')), s = a.settings, none = t => make('p', {className: 'small', textContent: t});
+  await sign(a.entries.filter(e => !e.removed).map(e => e.file));
+  $('start').textContent = s.running ? 'Stop after the current rounds' : 'Start the competition'; $('start').className = s.running ? '' : 'primary';
+  $('startText').textContent = s.running ? 'Rounds change at midnight (' + s.time_zone.replace(/_/g, ' ') + ' time).' : state.entering || state.voting ? 'Stopped. The rounds that already started are finished, no new ones begin.' : 'The first round takes works right away. A new round starts every week.';
+  $('start').onclick = () => run($('start'), async () => {
+    must(await sb.rpc('set_competition', s.running ? {p_running: false} : {p_running: true, p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone})); await load(); say(s.running ? 'No new rounds will start.' : 'The competition is running. Artists can enter works now.');
+  });
+  SETTINGS.forEach(k => { $('s_' + k).value = s[k]; });
+  $('judges').replaceChildren(...a.judges.map(j => make('div', {className: 'bar row'}, make('span', {}, j.email, make('br'), make('span', {className: 'small', textContent: state.voting ? 'Scored ' + j.scored + ' of ' + many(state.voting.works.length, 'work') + ' in this round' : 'Waiting for the next voting'})),
+    btn('Remove', '', async () => { if (!confirm('Remove ' + j.email + ' from the jury? Their scores in the current round no longer count.')) return; must(await sb.rpc('set_judge', {p_email: j.email, p_on: false})); await load(); say(j.email + ' is no longer in the jury.'); }))));
+  if (!a.judges.length) $('judges').append(none('Nobody is in the jury yet.'));
+  $('works').replaceChildren(...a.entries.map(e => make('div', {className: 'bar row'}, make('img', {src: address[e.file] || 'data:,', alt: '', loading: 'lazy', hidden: e.removed}),
+    make('span', {className: 'what'}, e.title + ', ' + e.artist, make('br'), make('span', {className: 'small', textContent: 'Round ' + e.round + ', ' + (e.removed ? 'taken out' : {entered: 'waiting for the voting', voting: 'in the voting', won: 'won'}[e.state]) + '. Sent by ' + e.email})),
+    btn(e.removed ? 'Put back' : 'Take out', e.removed ? '' : 'danger', async () => {
+      if (!e.removed && !confirm('Take "' + e.title + '" out of the competition?' + (e.state === 'won' ? ' It also leaves the main gallery, and this cannot be undone.' : ''))) return;
+      must(await sb.rpc('remove_entry', {p_entry: e.id, p_removed: !e.removed})); await load(); say(e.removed ? '"' + e.title + '" takes part again.' : 'Took "' + e.title + '" out.');
+    }))));
+  if (!a.entries.length) $('works').append(none('No works yet.'));
+  $('voters').replaceChildren(...a.voters.map(v => make('div', {className: 'bar row'}, make('span', {}, v.email, make('br'), make('span', {className: 'small', textContent: 'Account from ' + when(v.joined) + (v.same_network > 1 ? '. ' + v.same_network + ' voters use this internet connection' : '') + (v.counted ? '' : '. Not counted')})),
+    btn(v.counted ? 'Do not count' : 'Count again', '', async () => { must(await sb.rpc('set_voter', {p_voter: v.id, p_counted: !v.counted})); await load(); say(v.counted ? 'The votes of ' + v.email + ' do not count.' : 'The votes of ' + v.email + ' count again.'); }))));
+  if (!a.voters.length) $('voters').append(none(state.voting ? 'Nobody has voted yet.' : 'There is no voting at the moment.'));
+}
+$('judgeForm').onsubmit = e => { e.preventDefault(); run($('judgeForm').querySelector('button'), async () => { const m = $('judgeMail').value.trim(); must(await sb.rpc('set_judge', {p_email: m, p_on: true})); $('judgeMail').value = ''; await load(); say(m + ' is in the jury now.'); }); };
+$('settings').onsubmit = e => { e.preventDefault(); run($('saveSettings'), async () => { const p = {}; SETTINGS.forEach(k => { p['p_' + k] = +$('s_' + k).value; }); must(await sb.rpc('set_competition', p)); await load(); say('Settings saved.'); }); };
+
+// ---- Start ----
+function logIn() { try { localStorage.setItem('gallery-next', 'compete.html'); } catch (e) {} location.href = 'my.html'; }
+$('login').onclick = logIn;
+$('out').onclick = () => run($('out'), async () => { must(await sb.auth.signOut({scope: 'local'})); });
+async function load() {
+  state = must(await sb.rpc('competition_state'));
+  await sign([...(state.voting ? state.voting.works : []), ...state.results.flatMap(r => r.works)].map(w => w.file));
+  const j = state.jury_share, on = state.running || state.entering || state.voting || state.results.length;
+  $('intro').hidden = !on;
+  $('intro').textContent = 'Artists enter their works for one week, and everyone votes in the next. ' + (state.winners === 1 ? 'The winner hangs' : 'The best ' + state.winners + ' hang') + ' in the main gallery. ' +
+    (j === 0 || !state.has_jury ? 'Visitors choose the winners.' : j === 100 ? 'A jury chooses the winners.' : 'The visitors\' votes give ' + (100 - j) + '% of the points and the jury ' + j + '%.');
+  drawVotes(); await drawEnter(); drawResults(); await drawOwner();
+  return on;
+}
+async function view(u) {
+  user = u; address = {}; $('login').hidden = !!u; $('out').hidden = !u; $('email').textContent = u ? u.email || '' : '';
+  say(await load() ? '' : state.owner ? 'The competition has not started yet. Start it below when you are ready.' : 'The weekly competition has not started yet. Come back soon.');
+}
+if (!sb) say('Accounts are not connected on this site yet.');
+else {
+  let shown;
+  sb.auth.onAuthStateChange((event, session) => {
+    const u = session && session.user, id = u ? u.id : '';
+    if (id === shown) return; shown = id;
+    setTimeout(() => { view(u).catch(e => say(explain(e), true)); }, 0);      // the library asks not to call it from inside this function
+  });
+}
+</script>
+</body>
+</html>
