@@ -114,6 +114,7 @@ var CLOUD = (function () {
         if (s.status === 'soon') return done('"' + s.title + '" opens on ' + when(s.opens_at) + '.');
         if (s.status !== 'open') return done('"' + s.title + '" closed on ' + when(s.closes_at) + '.');
         CLOUD.showing = s.id;                     // for the guestbook
+        CLOUD.secret = !!who;                     // only for invited accounts
         CLOUD.room = 'show-' + s.id;              // where visitors of this exhibition meet. The id of a private one is only known to its guests
         addresses(s, who, function (e2, map) {
           if (e2) return done(failed);

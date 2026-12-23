@@ -81,6 +81,30 @@ canvas{display:block;touch-action:none}
 #gbBtn:focus-visible,#gbClose:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 #book{position:fixed;right:0;top:0;bottom:0;z-index:4;width:min(440px,100%);padding:28px 26px;overflow:auto;-webkit-overflow-scrolling:touch;background:#f8f8f6;color:#1d1d1f;box-shadow:0 0 40px rgba(0,0,0,.35)}
 #gbClose{position:absolute;top:14px;right:14px;width:44px;height:44px;border:0;background:none;font-size:28px;line-height:1;cursor:pointer;color:#1d1d1f}
+#chatBtn{position:fixed;left:16px;top:156px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
+#gbBtn:not([hidden])~#chatBtn{top:192px}
+#chatBtn:hover{background:rgba(24,24,26,.85)}
+#chatNew{position:fixed;left:16px;bottom:20px;z-index:1;width:min(360px,calc(100% - 32px));color:#fff;font:14px/1.4 system-ui,sans-serif;pointer-events:none}
+#chatNew p{width:fit-content;max-width:100%;margin:4px 0 0;padding:5px 10px;background:rgba(24,24,26,.78);overflow-wrap:anywhere}
+#chat{position:fixed;left:16px;bottom:16px;z-index:4;width:min(380px,calc(100% - 32px));height:min(440px,calc(100% - 32px));display:flex;flex-direction:column;padding:16px 18px;background:#f8f8f6;color:#1d1d1f;font-size:15px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#chat h2{margin:0 40px 4px 0;font:400 22px/1.2 "Iowan Old Style",Palatino,Georgia,serif}
+#chatClose{position:absolute;top:8px;right:8px;width:40px;height:40px;border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:#1d1d1f}
+#chat p{margin:0 0 8px;color:#5b5b60;font-size:13px;line-height:1.4}
+#chatLog{flex:1;min-height:40px;overflow:auto;border-top:1px solid #e2e2de}
+#chatLog div{display:flex;gap:8px;align-items:baseline;padding:5px 0;line-height:1.4}
+#chatLog span{flex:1;min-width:0;overflow-wrap:anywhere}
+#chatLog .note{color:#5b5b60;font-size:13px}
+#chatLog button{flex:none;padding:2px 6px;border:0;background:none;color:#5b5b60;font:13px system-ui,sans-serif;text-decoration:underline;cursor:pointer}
+#chatBad{color:#a3271c;font-size:13px;min-height:18px;margin:4px 0}
+#chatForm{display:flex;gap:8px}
+#chatForm input,#link{flex:1;min-width:0;width:100%;padding:8px 10px;border:1px solid #8b8b86;background:#fff;color:#1d1d1f;font:16px system-ui,sans-serif}
+#chatOnOff{margin:10px 0 0;align-self:flex-start}
+#friends{margin:16px 0;padding:12px 0 0;border-top:1px solid #e2e2de}
+#friends h3{margin:0 0 4px;font-size:15px}
+#friends .pb{margin:8px 4px 0 0}
+#invited{margin:0 0 14px;padding:10px 12px;background:#2a4d7c;font-size:15px;line-height:1.45}
+#chatBtn:focus-visible,#chat button:focus-visible,#chat input:focus-visible,#link:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+@media (pointer:coarse){#chatNew{bottom:174px}}
 #start .lite{font-size:14px;margin:18px 0 0;opacity:.85}
 #start .lite a{color:#8ec1ff;margin-right:14px}
 </style>
@@ -92,6 +116,8 @@ canvas{display:block;touch-action:none}
 <button id="online" title="See who is here (O)" hidden></button>
 <button id="qualHud" title="Change the quality (Q)">Quality: Auto</button>
 <button id="gbBtn" hidden>Guestbook</button>
+<button id="chatBtn" title="Chat with the other visitors (T)" hidden>Chat</button>
+<div id="chatNew" aria-hidden="true"></div>
 <div id="topbar" hidden></div>
 <div id="toast" hidden></div>
 <canvas id="map" aria-label="Floor plan"></canvas>
@@ -104,7 +130,7 @@ canvas{display:block;touch-action:none}
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery, O shows who is here, V hides or shows the other visitors</li>
+    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery, O shows who is here, V hides or shows the other visitors, T opens the chat</li>
     <li>The blue dotted line on the map is a suggested path</li>
   </ul>
   <div id="who">
@@ -116,8 +142,9 @@ canvas{display:block;touch-action:none}
   </div>
   <div id="lookHome"><div id="look" hidden></div></div>
   <div id="nameBad" role="alert"></div>
+  <div id="invited" hidden></div>
   <div id="loadbar"><i></i></div><div id="loadTxt">Loading the exhibition...</div>
-  <button id="go" disabled>Loading...</button>
+  <button id="go" disabled>Loading...</button> <button class="pb" id="goFriends" hidden>Visit with friends only</button>
   <p class="lite" id="liteNote"><a href="lite.html">Simple version</a> (no 3D, for slow devices)</p>
   <p class="lite"><a href="index.html">All galleries</a></p>
 </div></div>
@@ -138,6 +165,22 @@ canvas{display:block;touch-action:none}
   <ul id="pList"></ul>
   <button class="pb" id="pAll"></button> <button class="pb" id="pLook" aria-expanded="false">Change your look</button>
   <div id="pLookBox"></div>
+  <div id="friends">
+    <h3 id="fTitle"></h3>
+    <p id="fNote"></p>
+    <input id="link" readonly aria-label="Invite link">
+    <button class="pb" id="fCopy">Copy invite link</button> <button class="pb" id="fRoom"></button>
+  </div>
+</aside>
+
+<aside id="chat" hidden role="dialog" aria-labelledby="cTitle">
+  <button id="chatClose" aria-label="Close chat">×</button>
+  <h2 id="cTitle">Chat</h2>
+  <p id="cNote"></p>
+  <div id="chatLog" role="log" aria-live="polite" tabindex="0" aria-label="Messages"></div>
+  <div id="chatBad" role="alert"></div>
+  <form id="chatForm"><input id="chatText" maxlength="200" autocomplete="off" aria-label="Your message" placeholder="Write a message" enterkeyhint="send"><button class="pb">Send</button></form>
+  <button class="pb" id="chatOnOff"></button>
 </aside>
 
 <aside id="book" hidden role="dialog" aria-label="Guestbook"><div id="guestbook"></div><button id="gbClose" aria-label="Close guestbook">×</button></aside>
@@ -192,7 +235,7 @@ function showMessage(t, login) {
   h.textContent = 'Online Gallery'; p.textContent = t; box.textContent = ''; box.append(h, p);
   const links = document.createElement('p'), link = (text, href) => { const a = document.createElement('a'); a.textContent = text; a.href = href; links.append(a, ' '); return a; };
   links.className = 'lite'; box.append(links);
-  if (login) link('Log in', 'my.html').onclick = () => { try { localStorage.setItem('gallery-next', 'gallery.html?show=' + SHOW); } catch (e) {} };      // my.html sends them back here
+  if (login) link('Log in', 'my.html').onclick = () => { try { localStorage.setItem('gallery-next', 'gallery.html?show=' + SHOW + location.hash); } catch (e) {} };      // my.html sends them back here
   link('All galleries', 'index.html');
   ['room', 'qualHud', 'map'].forEach(i => { document.getElementById(i).hidden = true; });
 }
@@ -546,7 +589,7 @@ ROOMS.forEach(room => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') { closeBook(); closePeople(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') { closeBook(); closePeople(); closeChat(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openChat(); } });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -582,14 +625,14 @@ let bookOpen = false;
 function openBook() {
   if ($('gbBtn').hidden || !$('start').hidden) return;
   if (document.exitPointerLock) document.exitPointerLock();
-  closeInfo(); closePeople(); for (const k in keys) keys[k] = false;
+  closeInfo(); closePeople(); closeChat(); for (const k in keys) keys[k] = false;
   $('book').hidden = false; bookOpen = true; $('gbClose').focus();
 }
 function closeBook() { if (!bookOpen) return; $('book').hidden = true; bookOpen = false; $('gbBtn').blur(); }
 $('gbBtn').addEventListener('click', openBook);
 $('gbClose').addEventListener('click', closeBook);
 $('book').addEventListener('keydown', e => { if (e.code === 'Escape') closeBook(); e.stopPropagation(); });        // typing must not walk around or switch the music
-if (SHOW && CLOUD.showing) GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'gallery.html?show=' + SHOW, ready: () => { $('gbBtn').hidden = false; },
+if (SHOW && CLOUD.showing) GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'gallery.html?show=' + SHOW + location.hash, ready: () => { $('gbBtn').hidden = false; },
   counted: n => { $('gbBtn').textContent = 'Guestbook' + (n ? ' (' + n + ')' : ''); }});
 $('go').addEventListener('click', () => { if (!nameOk()) return; $('start').hidden = true; startAudio(); startNet(); lockMouse(); });
 
@@ -795,29 +838,116 @@ if (online) setLook(myLook); else $('who').hidden = $('lookHome').hidden = $('na
 
 function openPeople() {
   if (!meeting) return; if (document.exitPointerLock) document.exitPointerLock();
-  closeBook(); closeInfo(); $('people').hidden = false; showPeople(); $('pClose').focus();
+  closeBook(); closeInfo(); closeChat(); $('people').hidden = false; showPeople(); $('pClose').focus();
 }
 function closePeople() { if ($('people').hidden) return; $('people').hidden = true; $('online').blur(); }
 $('online').onclick = openPeople; $('pClose').onclick = closePeople;
 $('pLook').onclick = () => { const open = $('look').hidden; $('look').hidden = !open; $('pLook').setAttribute('aria-expanded', open); };
-function hideEveryone(on) { hideAll = on; drawOthers(); showPeople(); toast(on ? 'Other visitors are hidden. Press V to see them again.' : 'You see the other visitors again.'); }
+function hideEveryone(on) { hideAll = on; drawOthers(); showPeople(); showChat(); toast(on ? 'Other visitors are hidden. Press V to see them again.' : 'You see the other visitors again.'); }
 $('pAll').onclick = () => hideEveryone(!hideAll);
+function hide(id, on) { on ? hiddenOnes.add(id) : hiddenOnes.delete(id); drawOthers(); showPeople(); showChat(); }
 function showPeople() {                         // the number in the corner, and the list behind it
   if (!meeting) return; const l = meeting.list();
   $('online').hidden = false; $('online').textContent = 'Online: ' + (l.length + 1) + (hideAll ? ' (hidden)' : '');
   if ($('people').hidden) return;
   $('pTitle').textContent = 'Visitors: ' + (l.length + 1) + (meeting.group > 1 ? ' (group ' + meeting.group + ')' : '');
-  $('pNote').textContent = 'Others see you as ' + meeting.label + '. ' + (l.length ? 'Hiding someone changes only what you see, and lasts until you leave.' : 'Nobody else is here right now.');
+  showFriends();
+  $('pNote').textContent = 'Others see you as ' + meeting.label + '. ' + (l.length ? 'Hiding someone also hides their messages. It changes only what you see, and lasts until you leave.' : 'Nobody else is here right now.');
   $('pAll').textContent = hideAll ? 'Show everyone' : 'Hide everyone';
   const focused = document.activeElement && document.activeElement.dataset.id;
   $('pList').textContent = '';
   l.forEach(v => {
     const li = document.createElement('li'), n = document.createElement('span'), b = document.createElement('button'), off = hiddenOnes.has(v.id);
     n.textContent = v.label; b.className = 'pb'; b.dataset.id = v.id; b.textContent = off ? 'Show' : 'Hide'; b.setAttribute('aria-label', b.textContent + ' ' + v.label);
-    b.onclick = () => { off ? hiddenOnes.delete(v.id) : hiddenOnes.add(v.id); drawOthers(); showPeople(); };
+    b.onclick = () => hide(v.id, !off);
     li.append(n, b); $('pList').append(li); if (focused === v.id) b.focus();
   });
 }
+
+// ---- Friends: an invite link leads to the group you are in, or to a private room that only people with its link can find ----
+let invite = VISITORS.readInvite(location.hash);
+const inviteLink = () => location.href.split('#')[0].replace(/([?&])quality=[^&]*&?/, '$1').replace(/[?&]$/, '') + (meeting.code ? '#friends=' + meeting.code : meeting.group > 1 ? '#group=' + meeting.group : '');
+function setAddress(code) { try { history.replaceState(null, '', location.pathname + location.search + (code ? '#friends=' + code : '')); } catch (e) {} }      // so reloading the page brings you back to the same room
+function showInvited() {
+  $('invited').hidden = !online || preview || !location.hash || !(invite.code || invite.group > 1); $('goFriends').hidden = !online || preview || !!invite.code;
+  $('invited').textContent = invite.code ? 'You are invited to a private room. Only people who have this link are in it.' : 'A friend invited you. You will arrive in the same group.';
+}
+function showFriends() {
+  $('friends').hidden = preview; if (preview) return;
+  $('fTitle').textContent = meeting.code ? 'You are in a private room' : 'Invite friends';
+  $('fNote').textContent = (meeting.code ? 'Only people who have this link can come in. Nobody can be sent out, so start a new room if the link reached the wrong person.' : 'Send this link to meet here, where other visitors are too. Or start a private room and invite your friends there.')
+    + (CLOUD.secret ? ' This gallery is private, so your friends must also be on its guest list.' : '');
+  $('fRoom').textContent = meeting.code ? 'Go back to everyone' : 'Start a private room';
+  if ($('link').value !== inviteLink()) $('link').value = inviteLink();
+}
+function changeRoom(code, group) {
+  invite = {code, group: group || 1}; setAddress(code); if (!meeting) return;
+  meeting.go(code, group); drawOthers(); showPeople(); showChat();
+  const t = code ? 'You are now in a private room.' : 'You are now with everyone again.'; note(t); toast(t);
+}
+$('fRoom').onclick = () => { changeRoom(meeting.code ? '' : VISITORS.newCode()); if (meeting.code) copyLink(); };
+function copyLink() {
+  const done = () => toast(meeting.code ? 'You are in a private room. Its link is copied, so you can send it to your friends.' : 'The invite link is copied. Send it to your friends.');
+  const other = () => { $('link').focus(); $('link').select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} if (ok) done(); else toast('Copy the link from the box and send it to your friends.'); };
+  if (navigator.clipboard) navigator.clipboard.writeText(inviteLink()).then(done, other); else other();
+}
+$('fCopy').onclick = copyLink; $('link').onfocus = () => $('link').select();
+$('link').onkeydown = e => { if (e.key === 'Escape') closePeople(); };
+$('goFriends').onclick = () => { if (!nameOk()) return; invite = {code: VISITORS.newCode(), group: 1}; setAddress(invite.code); $('go').click(); openWhenReady = true; };
+let openWhenReady = false;
+addEventListener('hashchange', () => {           // an invite link opened in this same tab
+  const i = VISITORS.readInvite(location.hash); if (preview || !online || !(i.code || /^#group=/.test(location.hash)) || meeting && i.code === meeting.code && (i.code || i.group === meeting.group)) return;
+  invite = i; showInvited(); if (meeting) changeRoom(i.code, i.group);
+});
+showInvited();
+
+// ---- Chat: messages go straight from visitor to visitor and are not kept anywhere ----
+const chatHere = online && EXHIBITION.chat !== false;
+let chatOn = kept('gallery-chat') !== 'off', unread = 0;
+const said = [];                                 // the last messages: {id, label, text, me, at} or {note}
+function note(text) { if (!chatHere) return; said.push({note: text}); if (said.length > 80) said.shift(); showChat(); }
+const seenChat = () => said.filter(m => m.note || m.me || !hideAll && !hiddenOnes.has(m.id));
+function onSaid(m) {
+  if (!chatOn || !m.me && (hideAll || hiddenOnes.has(m.id))) return;
+  m.at = performance.now(); said.push(m); if (said.length > 80) said.shift();
+  if ($('chat').hidden) unread++; showChat();
+}
+function chatLine(m, tag) { const e = document.createElement(tag), b = document.createElement('b'); b.textContent = m.label + (m.me ? ' (you)' : '') + ': '; e.append(b, m.text); return e; }
+function showNew() {                             // while the chat is closed, new messages show for a few seconds
+  const t = performance.now(), l = $('chat').hidden && $('start').hidden ? seenChat().filter(m => m.at && t - m.at < 9000).slice(-4) : [];
+  $('chatNew').replaceChildren(...l.map(m => chatLine(m, 'p')));
+  clearTimeout(showNew.t); if (l.length) showNew.t = setTimeout(showNew, 1000);
+}
+function showChat() {
+  if (!chatHere || !meeting) return;
+  $('chatBtn').hidden = false; $('chatBtn').textContent = 'Chat' + (!chatOn ? ': off' : unread ? ' (' + unread + ')' : ''); showNew();
+  if ($('chat').hidden) return;
+  $('cNote').textContent = !chatOn ? 'The chat is off. You do not get any messages.' : hideAll ? 'You have hidden the other visitors, so you do not see their messages. Press V to see them again.'
+    : meeting.code ? 'Everyone in this private room can read this.' : 'Everyone here can read this, and you may not know them. Do not share your full name, address, school or phone number.';
+  $('chatForm').hidden = $('chatLog').hidden = $('chatBad').hidden = !chatOn; $('chatOnOff').textContent = chatOn ? 'Turn the chat off' : 'Turn the chat on';
+  const log = $('chatLog'), end = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  log.replaceChildren(...seenChat().map(m => {
+    const d = document.createElement('div'); if (m.note) { d.className = 'note'; d.textContent = m.note; return d; }
+    d.append(chatLine(m, 'span'));
+    if (!m.me) { const b = document.createElement('button'); b.textContent = 'Hide'; b.title = 'Hide this person and their messages'; b.setAttribute('aria-label', 'Hide ' + m.label); b.onclick = () => { hide(m.id, true); $('chatText').focus(); toast(m.label + ' is hidden. You can undo this in the list of visitors.'); }; d.append(b); }
+    return d;
+  }));
+  if (end) log.scrollTop = log.scrollHeight;
+}
+function openChat() {
+  if (!meeting || !chatHere) return; if (document.exitPointerLock) document.exitPointerLock();
+  closeBook(); closePeople(); closeInfo(); for (const k in keys) keys[k] = false;
+  $('chat').hidden = false; unread = 0; showChat(); $('chatLog').scrollTop = 1e6; (chatOn ? $('chatText') : $('chatOnOff')).focus();
+}
+function closeChat() { if ($('chat').hidden) return; $('chat').hidden = true; if (document.activeElement) document.activeElement.blur(); $('chatBad').textContent = ''; showChat(); }
+$('chatBtn').onclick = openChat; $('chatClose').onclick = closeChat;
+$('chat').addEventListener('keydown', e => { if (e.code === 'Escape') closeChat(); e.stopPropagation(); });        // typing must not walk around or switch the music
+$('chatOnOff').onclick = () => { chatOn = !chatOn; keep('gallery-chat', chatOn ? 'on' : 'off'); if (!chatOn) said.length = unread = 0; showChat(); (chatOn ? $('chatText') : $('chatOnOff')).focus(); };
+$('chatForm').onsubmit = async e => {
+  e.preventDefault(); const box = $('chatText'), text = box.value; $('chatBad').textContent = '';
+  box.value = ''; const bad = await meeting.say(text).catch(() => 'This message could not be sent.');
+  if (bad) { $('chatBad').textContent = bad; if (!box.value) box.value = text; } else $('chatLog').scrollTop = 1e6;
+};
 function removeFigure(id) { const f = figures[id]; scene.remove(f.root); VISITORS.discard(f.body); VISITORS.discard(f.tag); delete figures[id]; }
 function drawOthers() {                         // draws the nearest visitors, as many as the quality setting allows
   if (!meeting) return;
@@ -859,13 +989,13 @@ function startNet() {
       const config = {appId: 'gallery:' + location.host + location.pathname.replace(/[^/]*$/, ''), identity: 'none'};
       if (EXHIBITION.trackers) config.relayConfig = {urls: EXHIBITION.trackers};
       let label = name;
-      meeting = VISITORS.meet({config, room: preview ? 'preview' : SHOW ? CLOUD.room : 'main', name, look: myLook, where: () => ({x: cam.position.x, z: cam.position.z, y: yaw}),
+      meeting = VISITORS.meet({config, room: preview ? 'preview' : SHOW ? CLOUD.room : 'main', code: preview ? '' : invite.code, group: preview ? 1 : invite.group, said: chatHere ? onSaid : null, name, look: myLook, where: () => ({x: cam.position.x, z: cam.position.z, y: yaw}),
         changed: () => {
           if (!meeting) return; showPeople(); drawnAt = 0;
           if (meeting.label !== label) { label = meeting.label; if (label !== name) toast('Someone here is already called ' + name + ', so others see you as ' + label + '.'); }
         },
-        moved: g => toast('There are already ' + VISITORS.LIMIT + ' visitors here, so you are now in group ' + g + '.')});
-      showPeople();
+        moved: g => { const t = g < 2 ? 'Nobody was left in that group, so you are now with everyone.' : 'There are already ' + VISITORS.LIMIT + ' visitors here, so you are now in group ' + g + '.' + (invite.code ? '' : ' To be together with friends, start a private room.'); toast(t); note(t); showPeople(); }});
+      showPeople(); showChat(); if (openWhenReady) { openPeople(); copyLink(); }
     } catch (e) { console.warn('Online mode is not available:', e); }
   };
   document.head.appendChild(sc);

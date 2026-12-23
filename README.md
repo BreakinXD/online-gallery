@@ -13,7 +13,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `art`, `music`, `video`, `models`: your image, sound, video and 3D files
 - `GLTFLoader.js`: loads 3D models
 - `net.js`: connects visitors to each other (loaded only when someone enters)
-- `visitors.js`: visitor names, looks and figures, and the groups of 20, used by `gallery.html`
+- `visitors.js`: visitor names, looks and figures, the groups of 20, the chat and the friend rooms, used by `gallery.html`
 - `my.html`: log in, and see, publish and delete your online exhibitions
 - `privacy.html`: the privacy policy, which Google log in requires. Keep it true when the site starts keeping something new
 - `works.html`: where artists upload their works and send them to an exhibition
@@ -36,6 +36,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - Click a work: open its label. Esc: close it and release the mouse.
 - M: show or hide the map. N: turn the music off and on.
 - O: see who is here, hide someone, or change your look. V: hide or show all other visitors.
+- T: chat with the other visitors. Esc closes the chat.
 
 ## Using the editor
 
@@ -89,6 +90,11 @@ When visitors enter, they type a name and choose a look (skin, hair, clothes, co
 - **Names are checked** before entering, and again by everyone who receives them: 2 to 16 characters, letters of any alphabet, no insults (an English list), and no names like Admin, Owner or Jury. A name that fails is shown as Guest. If two people use the same name, the later one gets a number, like Ana (2). Names are not reserved for an account, so a person can use your name when you are not there.
 - **Hiding:** in the list you can hide one person or everyone. It changes only what you see. A person who reloads the page counts as new.
 - Visitors pass on who they can see, so everyone sees everyone even when some connections fail. People you only see through others move a little less smoothly.
+- **Chat:** press **Chat** (or T). Everyone in the same group can read a message. Messages go from browser to browser and are not saved, so newcomers do not see earlier ones. The editor has a switch to turn the chat off for an exhibition, and every visitor can turn it off for themselves.
+- **Chat safety:** hiding a person also hides their messages, the earlier ones too. Links, email addresses and phone numbers are refused, except in private rooms. Insults become `***` (an English list, which will miss some). A person can send about 4 messages at once and then one every 3 seconds, and everyone's browser ignores people who send more. Messages are signed, so nobody can change them on the way or write as another visitor who is there.
+- **What the chat cannot do:** without a server nobody can be thrown out or banned, not even by the gallery owner, and nobody checks the messages. A person who reloads the page counts as new.
+- **Inviting friends:** press **Online** and copy the invite link. It leads to the same group of 20. If that group is full, the friend lands in the next one and is told so.
+- **Private rooms:** **Start a private room** there, or **Visit with friends only** on the start screen, makes a room with a secret link. Only people who have the link can come in. It is the same exhibition, without the other visitors. Anyone who gets the link can use it, so start a new room if it reached the wrong person. This is not the same as a private gallery, which decides who can see the exhibition at all.
 - Preview mode has its own separate room, so your private tests never show up in the public gallery.
 - Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), someone with technical skills can still send false visitors, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
 

@@ -83,7 +83,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <label>Subtitle <input id="exSub"></label>
       <label>Entrance text (separate paragraphs with a blank line) <textarea id="exIntro"></textarea></label>
       <label>Visitors start in <select id="exStart"></select></label>
-      <label class="chk"><input id="exOnline" type="checkbox" checked>Show other visitors (they appear as stick figures with their names)</label>
+      <label class="chk"><input id="exOnline" type="checkbox" checked>Show other visitors (they appear as figures with their names)</label>
+      <label class="chk"><input id="exChat" type="checkbox" checked>Let visitors chat with each other</label>
       <div class="hint">Visitors connect directly to each other, with no server. It works on most networks, and up to 12 people at once.</div>
       <label>Sound through walls: <b id="wsTxt">50%</b> blocked <input id="exWall" type="range" min="0" max="100" step="5" value="50"></label>
       <div class="hint">0% means walls do not change the sound. Higher values make speakers in other rooms quieter and more muffled. Doorways let sound through.</div>
@@ -308,7 +309,7 @@ addEventListener('resize', draw);
 function panelExhibition() {
   const ex = data.exhibition;
   $('exTitle').value = ex.title || ''; $('exSub').value = ex.subtitle || ''; $('exIntro').value = (ex.intro || []).join('\n\n');
-  $('exOnline').checked = ex.online !== false;
+  $('exOnline').checked = ex.online !== false; $('exChat').checked = ex.chat !== false; $('exChat').disabled = ex.online === false;
   const ws = Math.round((ex.wallSound !== undefined ? ex.wallSound : 0.5) * 100); $('exWall').value = ws; $('wsTxt').textContent = ws + '%';
   const name = id => (data.rooms.find(r => r.id === id) || {name: id + ' (missing)'}).name, path = ex.path = ex.path || [];
   $('exStart').innerHTML = data.rooms.map(r => `<option value="${esc(r.id)}" ${r.id === (ex.start || data.rooms[0].id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
@@ -324,7 +325,8 @@ $('exTitle').oninput = e => { data.exhibition.title = e.target.value; touch(); }
 $('exSub').oninput = e => { data.exhibition.subtitle = e.target.value; touch(); };
 $('exIntro').oninput = e => { data.exhibition.intro = e.target.value.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean); touch(); };
 $('exWall').oninput = ev => { data.exhibition.wallSound = +ev.target.value / 100; $('wsTxt').textContent = ev.target.value + '%'; touch(); };
-$('exOnline').onchange = ev => { if (ev.target.checked) delete data.exhibition.online; else data.exhibition.online = false; touch(); };
+$('exOnline').onchange = ev => { if (ev.target.checked) delete data.exhibition.online; else data.exhibition.online = false; $('exChat').disabled = !ev.target.checked; touch(); };
+$('exChat').onchange = ev => { if (ev.target.checked) delete data.exhibition.chat; else data.exhibition.chat = false; touch(); };
 $('exStart').onchange = e => { data.exhibition.start = e.target.value; touch(); };
 $('pathAddBtn').onclick = () => { data.exhibition.path.push($('pathAdd').value); panelExhibition(); touch(); };
 

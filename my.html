@@ -84,7 +84,7 @@ async function view(u) {
   const open = toOpen();
   if (open) { location.replace('editor.html?id=' + open); return; }
   let next = ''; try { next = localStorage.getItem('gallery-next') || ''; localStorage.removeItem('gallery-next'); } catch (e) {}       // another page sent this person here to log in
-  if (/^(compete\.html|works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60})$/.test(next)) { location.replace(next); return; }
+  if (/^(compete\.html|works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60}(#(friends=[a-z2-9]{20}|group=\d{1,2}))?)$/.test(next)) { location.replace(next); return; }
   try { await list(); say(''); } catch (e) { say(explain(e), true); }
 }
 

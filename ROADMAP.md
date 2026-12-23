@@ -40,7 +40,7 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 ## Phase F: visitors together
 - [x] F0. Minimal online: other visitors appear as stick figures with name tags (peer to peer, up to 12)
 - [x] F1. More: nicer avatars, usernames that are checked, hide visitors, capacity limit per room (about 20)
-- [ ] F2. Text chat, invite friends, private rooms
+- [x] F2. Text chat, invite friends, private rooms
 - [ ] F3. Artist talks and live events
 
 ## Phase G: money and safety

@@ -1,4 +1,4 @@
-// Visitors who are in the gallery at the same time: names, looks, the figures, and meeting each other through net.js.
+// Visitors who are in the gallery at the same time: names, looks, the figures, meeting each other through net.js, and the chat.
 // Used by gallery.html, after three.js. There is no server, so every browser checks what it receives from the others.
 const VISITORS = (function () {
   'use strict';
@@ -27,6 +27,28 @@ const VISITORS = (function () {
   }
   const safeName = raw => nameProblem(raw) ? 'Guest' : tidy(raw);          // what we show for a name that came from someone else
   const sameName = n => plain(n).replace(/[ .'_-]/g, '');
+
+  // ---- Chat texts. Everyone's browser cleans what it receives, so a changed page cannot send something the others would not show. ----
+  const LONGEST = 200;
+  let MARKS = /([\u0300-\u036f]{3})[\u0300-\u036f]+/g, INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+  try { MARKS = new RegExp('(\\p{M}{4})\\p{M}+', 'gu'); } catch (e) {}
+  const LINK = /https?:|www\.|[a-z0-9-](\.|\s?[(\[]\s?dot\s?[)\]]\s?)((com|net|org|info|io|gg|ru|ge|xyz|tv|co|uk)\b|[a-z]{2,10}\/\w)/i, MAIL = /\S@\S/, PHONE = /(\+|\b)\d([ ().-]{0,2}\d){8,}/;
+  function cleanText(raw) {
+    const t = tidy(String(raw == null ? '' : raw).slice(0, LONGEST * 4).replace(/\s/g, ' ').replace(INVISIBLE, '')).replace(MARKS, '$1');
+    return Array.from(t).slice(0, LONGEST).join('').replace(/[^\s.,!?;:"()]+/g, w => {
+      const r = plain(w).replace(/[013457]/g, c => LEET[c]).replace(/[^a-z]/g, '');
+      return ANYWHERE.some(b => r.includes(b)) || WORDS.includes(r) ? '***' : w;
+    });
+  }
+  // Among strangers: no links and no contact details. Friends in a private room may send them. '' when the text is fine.
+  const textProblem = (t, friends) => !t ? 'Type a message first.' : friends ? '' : MAIL.test(t) || PHONE.test(t) ? 'Do not share phone numbers or email addresses here. Strangers can read this.' : LINK.test(t) ? 'Links are not allowed when strangers are around.' : '';
+
+  // Rooms for friends: whoever has the secret code is in the same room
+  const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+  function readInvite(hash) {                    // the end of an invite link: #friends=code, or #group=2
+    const f = /^#friends=([a-z2-9]{20})$/.exec(hash), g = /^#group=([1-9]\d?)$/.exec(hash);
+    return {code: f ? f[1] : '', group: g && +g[1] <= 50 ? +g[1] : 1};
+  }
 
   // ---- Looks. A look is one digit per part, for example "0120430". Only add choices at the end, or saved looks change. ----
   const PARTS = [
@@ -115,11 +137,21 @@ const VISITORS = (function () {
   }
 
   // ---- Meeting the others: every browser connects to the others directly. ----
-  // o: {config, room, name, look, where(): {x, z, y}, changed(), moved(group)}
+  // o: {config, room, code, group, name, look, where(): {x, z, y}, changed(), moved(group), said({id, label, text}) or nothing when there is no chat}
+  // Not everyone is connected to everyone, so chat messages are passed on by others. To stop them from changing a message or inventing one,
+  // every message is signed with a key that is made for this visit, and a visitor's id is calculated from that key.
+  const KEY = {name: 'ECDSA', namedCurve: 'P-256'}, SIGN = {name: 'ECDSA', hash: 'SHA-256'};
+  const to64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), from64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), bytes = s => new TextEncoder().encode(s);
+  const idOf = async key => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', key)).slice(0, 12), b => (b % 36).toString(36)).join('');
+  function budget(most, perSecond) {             // how many messages are let through: a few at once, then a slow stream
+    let left = most, at = performance.now();
+    return () => { const t = performance.now(); left = Math.min(most, left + (t - at) / 1000 * perSecond); at = t; if (left < 1) return false; left--; return true; };
+  }
   function meet(o) {
-    const myId = Math.random().toString(36).slice(2, 10), now = () => performance.now();
+    let myId = '', keys = null, myKey = '', code = o.code || '', alone = false, place = '', lastSeq = 0, mine = budget(4, 0.35), myLast = {}, heard, lines, tellChat, queue = Promise.resolve();
+    const now = () => performance.now();
     let room, seen, direct, knows, gone, since, group = 0, send, pass, lastKey = '', lastAt = 0, labels = '';
-    const api = {name: o.name, look: safeLook(o.look), label: o.name, get group() { return group; }, list: () => list};
+    const api = {name: o.name, look: safeLook(o.look), label: o.name, get group() { return group; }, get code() { return code; }, get ready() { return !!room; }, list: () => list};
     let list = [];                               // who is shown: {id, label, look, x, z, y}
     const num = v => typeof v === 'number' && isFinite(v);
     const age = t => Math.max(0, Math.round((now() - t) / 100) / 10);
@@ -154,8 +186,9 @@ const VISITORS = (function () {
     }
     function join(n) {
       if (room) room.leave();
-      group = n; seen = Object.create(null); direct = {}; knows = {}; gone = Object.create(null); since = now(); lastKey = '';
-      const r = room = Trystero.joinRoom(o.config, o.room + (n > 1 ? '-' + n : '')), pos = r.makeAction('pos'), rel = r.makeAction('rel');
+      group = n; seen = Object.create(null); direct = {}; knows = {}; gone = Object.create(null); heard = Object.create(null); lines = {}; since = now(); lastKey = '';
+      place = o.room + (code ? '~' + code : '') + (n > 1 ? '-' + n : '');
+      const r = room = Trystero.joinRoom(code ? Object.assign({password: code}, o.config) : o.config, place), pos = r.makeAction('pos'), rel = r.makeAction('rel');
       send = (d, to) => pos.send(d, to ? {target: to} : undefined).catch(() => {}); pass = (d, to) => rel.send(d, {target: to}).catch(() => {});
       pos.onMessage((d, c) => {
         const p = c.peerId, i = d && d.i; if (r !== room || direct[p] && direct[p] !== i) return;            // one connection is one visitor
@@ -167,10 +200,45 @@ const VISITORS = (function () {
         knows[c.peerId] = d.k.slice(0, LIMIT * 2); const mine = Object.values(direct);
         d.v.slice(0, LIMIT).forEach(v => { if (v && !mine.includes(v.i)) see(v, 'relay'); });
       });
+      tellChat = null;
+      if (o.said) {
+        const say = r.makeAction('say'); tellChat = (d, to) => say.send(d, {target: to}).catch(() => {});
+        say.onMessage((d, c) => {                // checking a signature costs a little time, so a neighbour can only ask for a few per second
+          const p = c.peerId; if (r !== room || !(lines[p] = lines[p] || budget(25, 9))()) return;
+          queue = queue.then(() => hear(d, p, r)).catch(() => {});
+        });
+      }
       r.onPeerJoin(c => { if (r === room) send(me(), c.peerId); });
-      r.onPeerLeave(c => { if (r !== room) return; const i = direct[c.peerId]; delete direct[c.peerId]; delete knows[c.peerId]; if (i) { gone[i] = now() + 15000; delete seen[i]; refresh(); } });
+      r.onPeerLeave(c => { if (r !== room) return; const i = direct[c.peerId]; delete direct[c.peerId]; delete knows[c.peerId]; delete lines[c.peerId]; if (i) { gone[i] = now() + 15000; delete seen[i]; refresh(); } });
       refresh();
     }
+    // ---- Chat ----
+    const spread = (d, id, except) => Object.keys(direct).forEach(p => { if (p !== except && direct[p] !== id && !(knows[p] || []).includes(id)) tellChat(d, p); });      // only to those who are not connected to the writer
+    async function hear(d, from, r) {
+      if (!d || typeof d !== 'object' || typeof d.t !== 'string' || d.t.length > LONGEST * 4 || typeof d.k !== 'string' || d.k.length > 100 || typeof d.s !== 'string' || d.s.length > 100 || !Number.isSafeInteger(d.q)) return;
+      const raw = from64(d.k), id = await idOf(raw), old = heard[id];
+      if (r !== room || id === myId || !list.some(v => v.id === id) || old && (old.seqs.includes(d.q) || old.seqs.length > 29 && d.q < old.seqs[0])) return;             // someone you cannot see in the list cannot talk to you, because you could not hide them
+      const key = old ? old.key : await crypto.subtle.importKey('raw', raw, KEY, false, ['verify']);
+      if (!await crypto.subtle.verify(SIGN, key, from64(d.s), bytes(place + '\n' + d.q + '\n' + d.t)) || r !== room) return;
+      const h = heard[id] = old || {key, seqs: [], may: budget(6, 0.5), last: '', at: 0};
+      h.seqs.push(d.q); h.seqs.sort((a, b) => a - b); if (h.seqs.length > 30) h.seqs.shift();
+      const text = cleanText(d.t), v = list.find(q => q.id === id);
+      if (!v || textProblem(text, code) || text === h.last && now() - h.at < 20000 || !h.may()) return;
+      h.last = text; h.at = now(); spread(d, id, from); o.said({id, label: v.label, text});
+    }
+    api.say = async raw => {                     // gives '' when the message was sent, otherwise a text for the visitor
+      const text = cleanText(raw), bad = textProblem(text, code), r = room; if (bad) return bad;
+      if (!r || !tellChat) return 'Still connecting. Try again in a moment.';
+      if (!list.length) return 'Nobody else is here right now.';
+      if (text === myLast.text && now() - myLast.at < 25000) return 'You just said that.';
+      if (!mine()) return 'You are writing very fast. Wait a few seconds.';
+      myLast = {text, at: now()};
+      const q = lastSeq = Math.max(lastSeq + 1, Date.now()), s = to64(await crypto.subtle.sign(SIGN, keys.privateKey, bytes(place + '\n' + q + '\n' + text)));
+      if (r !== room) return 'You just changed rooms. Send it again.';
+      Object.keys(direct).forEach(p => tellChat({k: myKey, q, t: text, s}, p)); o.said({id: myId, label: api.label, text, me: true}); return '';
+    };
+    // Changing rooms: a code for a private room with friends, or no code for everyone
+    api.go = (c, n) => { code = c || ''; alone = !code && n > 1; if (room) join(n || 1); };
     (function tell() {                           // my position: a few times a second when moving, once a second when still
       setTimeout(tell, Object.keys(seen || {}).length > 8 ? 250 : 150); if (!room) return;
       const m = me(), key = [m.x, m.z, m.y, m.l].join(); if (key === lastKey && now() - lastAt < 1000) return; lastKey = key; lastAt = now(); send(m);
@@ -180,13 +248,18 @@ const VISITORS = (function () {
       Object.values(seen).forEach(v => { if (t - v.seen > (v.via === 'relay' ? 6000 : 12000)) { delete seen[v.id]; old = true; } }); if (old) refresh();
       // Everyone who came before me fills this group: try the next one. Only just after arriving, so nobody is moved during a visit.
       if (t - since < 25000 && group < 50 && Object.values(seen).filter(v => order(v, {since, id: myId}) < 0 && real(v)).length >= LIMIT) { join(group + 1); if (o.moved) o.moved(group); return; }
+      if (alone && t - since > 15000) { alone = false; if (!Object.keys(seen).length) { join(1); if (o.moved) o.moved(1); return; } }      // an invite to a group that is empty by now
       const mine = Object.values(direct).filter(i => seen[i]);                                               // tell each neighbour only about visitors they are not connected to
       Object.keys(direct).forEach(p => { const has = knows[p] || []; pass({k: mine, v: mine.filter(i => i !== direct[p] && !has.includes(i)).slice(0, LIMIT).map(i => { const v = seen[i]; return {i, n: v.name, l: v.look, a: age(v.since), x: v.x, z: v.z, y: v.y}; })}, p); });
     }, 600);
     api.wear = l => { api.look = safeLook(l); };
     api.links = () => Object.keys(direct).length;
-    join(1);
+    (async () => {
+      keys = await crypto.subtle.generateKey(KEY, false, ['sign', 'verify']);
+      const raw = await crypto.subtle.exportKey('raw', keys.publicKey); myKey = to64(raw); myId = await idOf(raw);
+      alone = !code && o.group > 1; join(o.group || 1);
+    })().catch(e => console.warn('Online mode is not available:', e));
     return api;
   }
-  return {LIMIT, PARTS, nameProblem, tidy, randomLook, safeLook, figure, nameTag, discard, portrait, meet};
+  return {LIMIT, LONGEST, PARTS, cleanText, textProblem, newCode, readInvite, nameProblem, tidy, randomLook, safeLook, figure, nameTag, discard, portrait, meet};
 })();
