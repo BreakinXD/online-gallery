@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js?v=10"></script>
+<script src="support.js?v=11"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -213,13 +213,13 @@ kbd{padding:1px 6px;border:1px solid;border-radius:3px;font:12px system-ui,sans-
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="blender.js?v=10"></script>
-<script src="config.js?v=10"></script>
-<script src="cloud.js?v=10"></script>
-<script src="winners.js?v=10"></script>
-<script src="guestbook.js?v=10"></script>
-<script src="visitors.js?v=10"></script>
-<script src="talks.js?v=10"></script>
+<script src="blender.js?v=11"></script>
+<script src="config.js?v=11"></script>
+<script src="cloud.js?v=11"></script>
+<script src="winners.js?v=11"></script>
+<script src="guestbook.js?v=11"></script>
+<script src="visitors.js?v=11"></script>
+<script src="talks.js?v=11"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -606,7 +606,7 @@ function wallText(room) {                       // title and text written straig
   const tf = 'italic 58px Georgia, serif', bf = '32px system-ui, sans-serif';
   const tl = wrap(t.title, tf), bl = wrap(t.body || '', bf), CH = pad * 2 + tl.length * TL + 16 + bl.length * BL;
   cv.height = CH; g = cv.getContext('2d');
-  g.fillStyle = dark ? '#f1f1ee' : '#1d1d1f'; g.textBaseline = 'top';
+  g.fillStyle = t.color || (dark ? '#f1f1ee' : '#1d1d1f'); g.textBaseline = 'top';
   g.font = tf; tl.forEach((l, i) => g.fillText(l, pad, pad + i * TL));
   g.font = bf; bl.forEach((l, i) => g.fillText(l, pad, pad + tl.length * TL + 16 + i * BL));
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = maxAniso;
@@ -614,9 +614,10 @@ function wallText(room) {                       // title and text written straig
   const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({map: tex, transparent: true}));
   const at = t.at !== undefined ? t.at : -(room.w / 2 - 1.4), o = WT / 2 + 0.01, hw = room.w / 2, hd = room.d / 2;
   const [x, z, ry] = {back: [room.x + at, room.z - hd + o, 0], front: [room.x + at, room.z + hd - o, Math.PI], left: [room.x - hw + o, room.z + at, Math.PI / 2], right: [room.x + hw - o, room.z + at, -Math.PI / 2]}[t.wall || 'back'];
+  if (FREE.includes(room)) { m.position.set(room.x + (t.x || 0), t.y !== undefined ? t.y : 1.8, room.z + (t.z || 0)); m.rotation.y = (t.turn || 0) * Math.PI / 180; scene.add(m); return; }
   m.position.set(x, 1.8, z); m.rotation.y = ry; scene.add(m);
 }
-ROOMS.forEach(r => { if (!FREE.includes(r)) wallText(r); });
+ROOMS.forEach(wallText);
 
 // ---- Rooms made in Blender: a model replaces the plain walls and floor (walls, doors and paintings stay as in ROOMS) ----
 ROOMS.forEach(room => {
@@ -648,7 +649,12 @@ function onSurface(a, meshes) {                  // a picture or video that take
 }
 const spacesReady = Promise.all(FREE.map(room => new Promise(res => gltfLoader.load(U(room.model), gltf => {
   const m = gltf.scene, shift = room.shift || [0, 0]; m.position.set(room.x + shift[0], 0, room.z + shift[1]);
-  const found = BLENDER.survey(gltf); BLENDER.repaint(m, room.baked, level !== 'low', maxAniso); m.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(q => BLENDER.cut(q, OPENINGS)); }); scene.add(m);
+  const found = BLENDER.survey(gltf, room); BLENDER.repaint(m, room.baked, level !== 'low', maxAniso);
+  BLENDER.restyle(m, room.look, (l, done) => {
+    if (l.style !== 'image') return done(styleTexture(l.style));
+    if (l.image) new THREE.TextureLoader().load(U(l.image), t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; done(t); }, undefined, () => console.warn('Could not load ' + l.image + '.'));
+  });
+  m.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(q => BLENDER.cut(q, OPENINGS)); }); scene.add(m);
   found.solid.forEach(GROUND.add);
   found.sky.forEach(o => { const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).length(); skyFar = Math.min(2000, Math.max(skyFar, b)); });
   ART.filter(a => a.node && roomOf(a) === room).forEach(a => {

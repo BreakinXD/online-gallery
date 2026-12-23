@@ -117,9 +117,12 @@ const BLENDER = (function () {
   }
 
   // ---- Reading a file ----
+  // The size and turn that were chosen in the editor. stretch: along the axes of the file, quarter: turns of 90 degrees
+  function shape(scene, room) { if (!room) return; if (room.stretch) scene.scale.set(...room.stretch); scene.rotation.y = (room.quarter || 0) * Math.PI / 2; }
   // Takes a loaded .glb apart: what is solid, and what has a special name. Positions are the ones in the file, times and turns in radians
-  function survey(gltf) {
-    const scene = gltf.scene, found = {solid: [], works: [], speakers: [], lamps: [], start: null, sky: [], animated: (gltf.animations || []).length > 0};
+  function survey(gltf, room) {
+    shape(gltf.scene, room);
+    const scene = gltf.scene, found = {solid: [], works: [], speakers: [], lamps: [], start: null, sky: [], surfaces: [], animated: (gltf.animations || []).length > 0};
     scene.updateMatrixWorld(true);
     const moving = new Set(); (gltf.animations || []).forEach(c => c.tracks.forEach(t => moving.add(t.name.split('.')[0])));
     const moves = o => { for (; o; o = o.parent) if (moving.has(o.name) || moving.has(o.uuid)) return true; return false; };
@@ -135,6 +138,7 @@ const BLENDER = (function () {
         let mat = null; o.traverse(q => { if (!mat && q.isMesh) { const l = [].concat(q.material); mat = l.find(x => x.map || x.emissiveMap) || null; } });
         found.works.push({node: o.name, kind, title: nice(m[2]) || 'Untitled', info: o.userData || {}, x: c.x, y: c.y, z: c.z, h: s.y, image: mat && (mat.map || mat.emissiveMap).image, flat: Math.min(s.x, s.y, s.z) < 0.25 * Math.max(s.x, s.y, s.z)});
       }
+      if (o.isMesh && !word(o, WORK)) [].concat(o.material).forEach(m => { if (m.name && !found.surfaces.some(q => q.name === m.name)) found.surfaces.push({name: m.name, picture: !!m.map, color: '#' + (m.color ? m.color.clone().convertLinearToSRGB() : new THREE.Color(1, 1, 1)).getHexString()}); });
       if (o.isMesh) { if (word(o, SKY)) found.sky.push(o); else if (!word(o, THROUGH) && !moves(o)) found.solid.push(o); }
     });
     gone.forEach(o => { if (o.parent) o.parent.remove(o); });
@@ -142,7 +146,7 @@ const BLENDER = (function () {
     return found;
   }
   // Materials that are light enough for weak computers, in the same colours as the rest of the gallery. pixel: light every pixel, not only the corners
-  function repaint(scene, baked, pixel, aniso) {
+  function repaint(scene, baked, pixel, aniso) {               // the new materials keep their names
     const done = new Map();
     const paint = old => {
       if (done.has(old)) return done.get(old);
@@ -151,7 +155,7 @@ const BLENDER = (function () {
       const all = {side: old.side, vertexColors: old.vertexColors, transparent: old.transparent, opacity: old.opacity, alphaTest: old.alphaTest, depthWrite: old.depthWrite}; let m;
       if (baked || old.isMeshBasicMaterial) m = new THREE.MeshBasicMaterial(Object.assign(all, !old.map && old.emissiveMap ? {map: old.emissiveMap, color: e} : {map: old.map, color: c}));
       else { Object.assign(all, {map: old.map, color: c, emissive: e, emissiveMap: old.emissiveMap}); m = pixel ? new THREE.MeshPhongMaterial(Object.assign(all, {specular: 0, shininess: 1})) : new THREE.MeshLambertMaterial(all); }
-      m.skinning = old.skinning; done.set(old, m); return m;
+      m.name = old.name; m.skinning = old.skinning; done.set(old, m); return m;
     };
     const coloured = new Set();
     scene.traverse(o => {
@@ -159,6 +163,26 @@ const BLENDER = (function () {
       o.material = Array.isArray(o.material) ? o.material.map(paint) : paint(o.material);
       const a = o.geometry.attributes.color;
       if (a && !coloured.has(a)) { coloured.add(a); const k = a.array instanceof Uint16Array ? 65535 : a.array instanceof Uint8Array ? 255 : 1, f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) ['getX', 'getY', 'getZ'].forEach((n, j) => { f[i * 3 + j] = Math.pow(Math.max(0, a[n](i) / k), 1 / 2.2); }); o.geometry.setAttribute('color', new THREE.BufferAttribute(f, 3)); }
+    });
+  }
+  // Another colour or pattern on a surface from Blender. look: {name of the material: {style, color, image, scale}}. makeMap(look, done): gives the pattern
+  function restyle(scene, look, makeMap) {
+    if (!look) return; const changed = new Set(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), v = [a, b, c], n = new THREE.Vector3(), e = new THREE.Vector3();
+    scene.updateMatrixWorld(true);
+    scene.traverse(o => {
+      if (!o.isMesh || Array.isArray(o.material) || word(o, WORK)) return; const l = look[o.material.name], m = o.material; if (!l) return;
+      if (!changed.has(m)) {
+        changed.add(m); if (l.color) m.color.set(l.color);
+        if (l.style) { m.map = null; m.vertexColors = false; if (!l.color) m.color.set('#ffffff'); if (l.style !== 'plain') makeMap(l, t => { m.map = t; m.needsUpdate = true; }); }
+      }
+      if (!l.style || l.style === 'plain' || o.isSkinnedMesh) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(), p = g.attributes.position, uv = new Float32Array(p.count * 2), size = l.scale || 2;      // the pattern follows the walls in metres
+      for (let i = 0; i + 2 < p.count; i += 3) {
+        v.forEach((q, k) => q.fromBufferAttribute(p, i + k).applyMatrix4(o.matrixWorld)); n.subVectors(b, a).cross(e.subVectors(c, a)).normalize();
+        const across = Math.hypot(n.x, n.z) || 1, ux = n.z / across, uz = -n.x / across;
+        v.forEach((q, k) => { const flat = Math.abs(n.y) > 0.7; uv[(i + k) * 2] = (flat ? q.x : q.x * ux + q.z * uz) / size; uv[(i + k) * 2 + 1] = (flat ? q.z : q.y) / size; });
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); o.geometry = g;
     });
   }
   // A place to begin when the file has none: the free spot closest to the middle
@@ -170,5 +194,5 @@ const BLENDER = (function () {
     }
     return null;
   }
-  return {ground, survey, repaint, spot, cut, passage, STEP, WIDE, HIGH, R};
+  return {ground, survey, repaint, restyle, spot, cut, passage, STEP, WIDE, HIGH, R};
 })();
