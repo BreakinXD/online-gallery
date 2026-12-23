@@ -16,6 +16,9 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `visitors.js`: visitor names, looks and figures, the groups of 20, the chat and the friend rooms, used by `gallery.html`
 - `my.html`: log in, and see, publish and delete your online exhibitions
 - `privacy.html`: the privacy policy, which Google log in requires. Keep it true when the site starts keeping something new
+- `report.html`: where visitors report a gallery, a work or a guestbook message
+- `reports.html`: where the gallery owner sees the reports, and hides things or shows them again
+- `rules.html`: the copyright and upload rules. Still a draft: remove the box at the top when the text is approved
 - `works.html`: where artists upload their works and send them to an exhibition
 - `compete.html`: the weekly competition: enter, vote, judge, see the winners, and run it
 - `winners.js`: hangs the competition's winners in the main gallery
@@ -175,6 +178,18 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - Votes are secret until the round is counted. After that the winners' numbers are public, and other artists only see their own.
 - You see new works before the voting starts, and can take out what does not belong there, also later.
 - An artist who deletes a work also takes it out of the competition and the main gallery.
+
+**Reports and hiding**
+
+- Everyone can report a gallery, a work or a guestbook message, also without an account: with **Report** in the guestbook, under each work in the simple version, and on the competition page. The label of a work in the 3D gallery has no such link, the guestbook there does.
+- As the gallery owner you see the reports on `reports.html`. `my.html` shows how many are waiting. No email is sent, so look there now and then.
+- **Hide** takes a work or a message off show, and **Take the gallery down** a whole gallery. Nothing is deleted, and **Show again** brings it back. The maker sees on `my.html` or `works.html` that it is hidden, with your message if you wrote one, but not who reported it.
+- Hiding a picture also hides the gallery's picture on the home screen, because that may show the same work. Its maker can choose another one.
+- A hidden work stays hidden when its maker publishes again. Someone who uploads a changed copy, or makes a new exhibition with it, gets around that: take the gallery down, or remove the approval under **People**.
+- You can look inside a private gallery only while the gallery or a work in it has an open report or is hidden.
+- This website's own exhibition (`exhibition.json`) cannot be reported or hidden, except for the weekly winners in it. Change it in the editor.
+- The chat between visitors is not stored, so you cannot see, remove or ban anything there.
+- Against floods of reports there are limits per hour, in the `report_settings` table in Supabase.
 
 **Good to know**
 

@@ -46,7 +46,7 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 ## Phase G: money and safety
 - [ ] G1. Selling art with payments, small percentage for the platform
 - [x] G2. Minimal avatar customization
-- [ ] G3. Reporting, moderation, copyright rules, privacy policy
+- [ ] G3. Reporting, moderation, copyright rules, privacy policy. Built. The copyright and upload rules (`rules.html`) are a draft that the owner still has to approve
 
 ## What we sacrifice, on purpose
 - No real shadows or reflections. Lights are decorative fixtures with a soft glow on the wall, not real lights.

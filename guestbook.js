@@ -29,6 +29,7 @@ var GUESTBOOK = (function () {
     box.innerHTML = '';
     var all = add(box, 'div', 'gb'); add(all, 'h2', '', 'Guestbook');
     var write = add(all, 'div'), note = add(all, 'p'), list = add(all, 'div'), more = add(all, 'button', '', 'Show older messages');
+    if (CLOUD.show) { var rep = add(add(all, 'p', 'gbd'), 'a', '', 'Report this gallery or a work in it'); rep.href = 'report.html?show=' + encodeURIComponent(CLOUD.show); rep.target = '_blank'; rep.parentNode.style.marginTop = '28px'; }
     note.setAttribute('role', 'status'); more.type = 'button'; more.style.display = 'none'; more.style.marginTop = '24px';
     function say(t) { note.innerHTML = ''; note.appendChild(document.createTextNode(t)); note.style.display = t ? '' : 'none'; }
     function counted(n) { count = n; if (o.counted) o.counted(n); }
@@ -58,8 +59,12 @@ var GUESTBOOK = (function () {
     }
     function entry(c) {
       var e = add(list, 'div', 'gbe'); add(e, 'b', '', c.name).dir = 'auto';
-      add(e, 'div', 'gbd', day(c.created_at) + (c.host ? ', made this gallery' : '') + (c.hidden ? '. Hidden from other visitors, because it was written while the gallery was private' : ''));
+      add(e, 'div', 'gbd', day(c.created_at) + (c.host ? ', made this gallery' : '') + (c.hidden ? '. Hidden from other visitors, because it was written while the gallery was private' : '') + (c.taken_down ? '. Hidden from visitors by the owner of this website' : ''));
       add(e, 'p', '', c.body).dir = 'auto';
+      if (CLOUD.show && !c.mine) {
+        var r = add(add(e, 'div', 'gbd'), 'a', '', 'Report'); r.setAttribute('aria-label', 'Report the message from ' + c.name); r.target = '_blank';
+        r.href = 'report.html?show=' + encodeURIComponent(CLOUD.show) + '&comment=' + c.id;
+      }
       if (!c.can_remove) return;
       var b = add(e, 'button', '', 'Remove'); b.type = 'button'; b.setAttribute('aria-label', 'Remove the message from ' + c.name);
       var sure = false;

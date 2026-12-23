@@ -28,7 +28,7 @@
     <label>Password (at least 8 characters) <input id="pw" type="password" autocomplete="current-password" minlength="8" required></label>
     <div class="bar"><button class="primary" id="in">Log in</button><button type="button" id="up">Create account</button></div>
     <button type="button" class="plain" id="forgot">I forgot my password</button>
-    <p class="small" style="margin:8px 0 0"><a href="privacy.html">Privacy</a>: what we keep and why</p>
+    <p class="small" style="margin:8px 0 0"><a href="privacy.html">Privacy</a>: what we keep and why. <a href="rules.html">Upload rules</a></p>
   </form>
 
   <form class="panel" id="reset" hidden>
@@ -46,6 +46,7 @@
       <div class="sizes" id="sizes"></div>
       <button id="askBtn">Ask to publish</button>
     </section>
+    <p id="toReport" hidden><a href="reports.html">Reports</a> <span></span></p>
     <div id="list"></div>
     <section class="panel wide" id="people" hidden>
       <h2>People</h2>
@@ -100,6 +101,7 @@ $('reset').onsubmit = e => {
 };
 
 let plans = null;                               // the gallery sizes and which one this account has, see gallery_plans in schema.sql. null: the database has none yet
+let hiddenNow = [];                              // what the gallery owner has hidden of this person's galleries, see my_hidden in schema.sql
 let user = null, recovering = false, invited = '', status = 'yes';          // status: may this account publish? owner, yes, asked or no. invited: the exhibition that just started taking works
 async function view(u) {
   user = u;
@@ -111,7 +113,7 @@ async function view(u) {
   const open = toOpen();
   if (open) { location.replace('editor.html?id=' + open); return; }
   let next = ''; try { next = localStorage.getItem('gallery-next') || ''; localStorage.removeItem('gallery-next'); } catch (e) {}       // another page sent this person here to log in
-  if (/^(compete\.html|works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60}(#(friends=[a-z2-9]{20}|group=\d{1,2}))?)$/.test(next)) { location.replace(next); return; }
+  if (/^(compete\.html|works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60}(#(friends=[a-z2-9]{20}|group=\d{1,2}))?|reports\.html|report\.html\?[\w=&%.+~*!'()-]{1,900})$/.test(next)) { location.replace(next); return; }
   try { await list(); say(''); } catch (e) { say(explain(e), true); }
 }
 
@@ -123,6 +125,10 @@ async function list() {
     sb.from('publications').select('exhibition_id,slug,opens_at,closes_at,published_at,private,is_main,host,cover').order('published_at', {ascending: false}),
     sb.rpc('my_storage'), sb.from('limits').select('max_exhibitions,max_bytes').single(),
     sb.rpc('publishing_status'), sb.from('invitations').select('exhibition_id,code'), sb.from('submissions').select('exhibition_id').eq('status', 'sent'), sb.from('guests').select('exhibition_id,email').order('email')])).map(must);
+  const [away, reports] = await Promise.all([sb.rpc('my_hidden'), may === 'owner' ? sb.rpc('count_reports') : {error: true}]);       // errors only mean that the database has no reports yet
+  hiddenNow = away.data || [];
+  $('toReport').hidden = !!reports.error;
+  if (!reports.error) $('toReport').querySelector('span').textContent = reports.data ? '(' + many(reports.data, 'thing') + ' to look at)' : '(nothing to look at)';
   status = may; const lim = plans || base;
   drawSizes();
   $('space').textContent = rows.length + ' of ' + lim.max_exhibitions + ' exhibitions, ' + Math.round(used / 1e6) + ' of ' + Math.round(lim.max_bytes / 1e6) + ' MB used';
@@ -211,7 +217,7 @@ const fromField = v => v ? new Date(v).toISOString() : null;
 const pictures = {};                            // exhibition -> its pictures and their stored files, for choosing the one on the home screen
 async function loadPictures(id) {
   const x = must(await sb.from('exhibitions').select('data,files').eq('id', id).single()), seen = new Set();
-  pictures[id] = (x.data.art || []).filter(a => a.img && x.files[a.img] && !seen.has(a.img) && seen.add(a.img)).map(a => ({title: a.title || a.img, file: x.files[a.img]}));
+  pictures[id] = (x.data.art || []).filter(a => a.img && x.files[a.img] && !hiddenNow.some(h => h.exhibition_id === id && h.file === x.files[a.img]) && !seen.has(a.img) && seen.add(a.img)).map(a => ({title: a.title || a.img, file: x.files[a.img]}));
 }
 async function makeCover(id, file) {            // a small copy, so the home screen stays light. Gives its stored name
   const store = sb.storage.from('exhibitions'), [from] = must(await store.createSignedUrls([id + '/' + file], 600)), r = from.signedUrl && await fetch(from.signedUrl);
@@ -226,6 +232,8 @@ function card(r, p, guests, lastHost, inv, waiting) {
   const btn = (textContent, className, work) => { const b = make('button', {textContent, className}); b.onclick = () => run(b, () => work(b)); return b; };
   const state = make('div', {className: 'state'}, stateText(r, p)), box = make('section', {className: 'panel'});
   if (p) state.append(make('br'), make('a', {href: linkOf(p.slug), textContent: linkOf(p.slug), target: '_blank'}));
+  hiddenNow.filter(h => h.exhibition_id === r.id).forEach(h => state.append(make('br'), make('b', {textContent: (h.kind === 'gallery' ? 'The gallery owner has taken this gallery down, so visitors cannot open it.' :
+    'The gallery owner has hidden the work "' + h.title + '" from visitors.' + (p && h.cover && h.cover === p.cover ? ' The picture on the home screen is hidden too, choose another one under Publish settings.' : '')) + (h.note ? ' ' + h.note : '')})));
   const slug = make('input', {value: p ? p.slug : slugify(r.title), maxLength: 60, required: true, pattern: '[a-z0-9][a-z0-9\\-]{1,58}[a-z0-9]', title: 'Small letters, numbers and dashes, 3 to 60 characters'});
   const opens = make('input', {type: 'datetime-local', value: toField(p && p.opens_at)}), closes = make('input', {type: 'datetime-local', value: toField(p && p.closes_at)});
   const host = make('input', {value: p ? p.host : lastHost, maxLength: 60, autocomplete: 'off'}), cover = make('select', {}), coverRow = make('label', {}, 'Picture on the home screen', cover);
@@ -255,6 +263,7 @@ function card(r, p, guests, lastHost, inv, waiting) {
     make('label', {}, 'Who can see it', who), invite,
     make('div', {className: 'two'}, make('label', {}, 'Name that visitors see', host), coverRow),
     make('div', {className: 'two'}, make('label', {}, 'Opens (empty: right away)', opens), make('label', {}, 'Closes (empty: never)', closes)),
+    make('p', {className: 'small'}, 'Only publish what you made or have permission to show. See the ', make('a', {href: 'rules.html', target: '_blank', textContent: 'upload rules'}), '.'),
     make('p', {className: 'small', textContent: 'Times are in your own time zone. If you change the link name, the old link stops working.'}),
     make('div', {className: 'bar'}, btn(p ? 'Publish latest version' : 'Publish', 'primary', send(true)), ...(p ? [btn('Save settings only', '', send(false)),
       btn('Take offline', 'danger', async () => { if (!confirm('Take "' + r.title + '" offline? The link stops working. Your draft stays.')) return; must(await sb.from('publications').delete().eq('exhibition_id', r.id)); await list(); say('"' + r.title + '" is offline.'); })] : [])));
