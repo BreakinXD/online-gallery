@@ -17,6 +17,7 @@
     <label>Password (at least 8 characters) <input id="pw" type="password" autocomplete="current-password" minlength="8" required></label>
     <div class="bar"><button class="primary" id="in">Log in</button><button type="button" id="up">Create account</button></div>
     <button type="button" class="plain" id="forgot">I forgot my password</button>
+    <p class="small" style="margin:8px 0 0"><a href="privacy.html">Privacy</a>: what we keep and why</p>
   </form>
 
   <form class="panel" id="reset" hidden>
@@ -46,6 +47,7 @@
 const linkOf = slug => new URL('gallery.html?show=' + slug, here).href;
 const slugify = t => t.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '');
 // ---- Account ----
+const toOpen = () => (/^[0-9a-f-]{36}$/.exec(new URLSearchParams(location.search).get('open') || '') || [''])[0];       // the exhibition the editor wanted to open
 const creds = () => ({email: $('em').value.trim(), password: $('pw').value});
 $('login').onsubmit = e => { e.preventDefault(); run($('in'), async () => { say('Logging in...'); must(await sb.auth.signInWithPassword(creds())); }); };
 $('up').onclick = () => {
@@ -60,7 +62,10 @@ $('forgot').onclick = () => {
   if (!$('em').reportValidity()) return;
   run($('forgot'), async () => { must(await sb.auth.resetPasswordForEmail($('em').value.trim(), {redirectTo: here})); say('If there is an account with this address, an email with a link is on its way.'); });
 };
-$('google').onclick = () => run($('google'), async () => { must(await sb.auth.signInWithOAuth({provider: 'google', options: {redirectTo: here}})); });
+$('google').onclick = () => run($('google'), async () => {
+  const open = toOpen(); if (open) try { localStorage.setItem('gallery-next', 'editor.html?id=' + open); } catch (e) {}        // Google sends people back to my.html without the ?open= part
+  must(await sb.auth.signInWithOAuth({provider: 'google', options: {redirectTo: here, queryParams: {prompt: 'select_account'}}}));       // always ask which Google account
+});
 $('out').onclick = () => run($('out'), async () => { must(await sb.auth.signOut({scope: 'local'})); });
 $('reset').onsubmit = e => {
   e.preventDefault();
@@ -75,10 +80,10 @@ async function view(u) {
   if (!u) return;
   $('email').textContent = u.email || ''; $('pw').value = '';
   if (recovering) return say('Choose a new password.');
-  const open = new URLSearchParams(location.search).get('open');
-  if (open && /^[0-9a-f-]{36}$/.test(open)) { location.replace('editor.html?id=' + open); return; }
+  const open = toOpen();
+  if (open) { location.replace('editor.html?id=' + open); return; }
   let next = ''; try { next = localStorage.getItem('gallery-next') || ''; localStorage.removeItem('gallery-next'); } catch (e) {}       // another page sent this person here to log in
-  if (/^(works\.html(\?for=[0-9a-f-]{36})?|(gallery|lite)\.html\?show=[a-z0-9-]{3,60})$/.test(next)) { location.replace(next); return; }
+  if (/^(works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60})$/.test(next)) { location.replace(next); return; }
   try { await list(); say(''); } catch (e) { say(explain(e), true); }
 }
 
