@@ -92,7 +92,8 @@ With a Supabase project connected, exhibitions can live in an account instead of
 1. In Supabase, open **SQL Editor**, paste all of `supabase/schema.sql` and press **Run**. Run it again whenever that file changes; it keeps your data. The oldest confirmed account becomes the gallery owner, and the result shows its email. If the result is empty, create your account on `my.html` first and run the file again.
 2. Under **Authentication > URL Configuration**, set the Site URL to your `my.html` address and add the same address under Redirect URLs.
 3. Put the Project URL and the publishable key (`sb_publishable_...`) in `config.js`. Never put a secret key (`sb_secret_...`) there.
-4. Supabase's own emails (confirm an account, new password) only reach members of your Supabase team, and only a few per hour. Before other people sign up, connect a mail service under **Authentication > Emails > SMTP Settings**, or turn on Google log in under **Authentication > Sign In / Providers**. The Google button appears on `my.html` by itself.
+4. Supabase's own emails (confirm an account, new password) only reach members of your Supabase team, and only a few per hour. Before other people sign up, connect a mail service under **Authentication > Emails > SMTP Settings**, or turn on Google log in (next step), which sends no emails.
+5. For Google log in, open [Google Auth Platform](https://console.cloud.google.com/auth/overview), register the app with the audience **External**, and press **Publish app** under **Audience**. Under **Clients**, create a client of the type **Web application** and add the Callback URL that Supabase shows under **Authentication > Sign In / Providers > Google** as an authorized redirect URI. Then paste the client ID and client secret into that same Supabase page and switch Google on. Never put the client secret in this repo. The Google button appears on `my.html` by itself.
 
 **Using it**
 
