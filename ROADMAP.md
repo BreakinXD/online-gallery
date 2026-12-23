@@ -26,12 +26,13 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 - [ ] C4. Test on an old laptop and an old phone, fix what is slow
 
 ## Phase D: accounts and cloud saving (needs a backend service)
-- [ ] D1. Sign up and log in
-- [ ] D2. Private workspace: your exhibitions are saved online, as drafts
-- [ ] D3. Publish: one public link per exhibition, with opening and closing dates
+- [x] D1. Sign up and log in
+- [x] D2. Private workspace: your exhibitions are saved online, as drafts
+- [x] D3. Publish: one public link per exhibition, with opening and closing dates
+- [x] D4. Home screen: the main gallery, a feed of published galleries, and private galleries for invited people
 
 ## Phase E: artists, competition, rentals
-- [ ] E1. Artists upload their own work
+- [x] E1. Artists upload their own work
 - [ ] E2. Guestbook and comments
 - [ ] E3. Weekly competition: submissions, 50% community votes, 50% jury votes, winners hang in the gallery, protection against fake accounts
 - [ ] E4. Rent a gallery: small, medium, large, premium (limits on rooms, size and number of works), and a price to enter an exhibition

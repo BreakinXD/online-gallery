@@ -4,42 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My exhibitions</title>
-<style>
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d1d1f;background:#ecece8}
-main{max-width:720px;margin:0 auto;padding:40px 20px 64px}
-h1,h2{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-weight:400;line-height:1.2;margin:0;overflow-wrap:anywhere}
-h1{font-size:36px}
-h2{font-size:24px}
-p{margin:0 0 12px}
-label{display:block;margin:0 0 12px;font-size:14px;color:#5b5b60}
-input{display:block;width:100%;margin-top:4px;padding:9px 10px;font:inherit;font-size:16px;color:#1d1d1f;border:1px solid #c9c9c4;border-radius:4px;background:#fff}
-button{font:inherit;font-size:15px;padding:8px 14px;border:1px solid #1d1d1f;background:#fff;color:#1d1d1f;border-radius:4px;cursor:pointer}
-button:hover{background:#f0f0ee}
-button.primary{background:#1d1d1f;color:#fff}
-button.primary:hover{background:#38383b}
-button.danger{border-color:#b3261e;color:#b3261e}
-button.plain{border:0;background:none;padding:8px 0;text-decoration:underline}
-button:disabled{opacity:.5;cursor:default}
-button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #6aa7ff;outline-offset:1px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.head{justify-content:space-between;margin-bottom:24px}
-.panel{background:#fff;padding:20px;margin-bottom:12px}
-#login,#reset{max-width:400px}
-.small{font-size:14px;color:#5b5b60}
-.state{margin:4px 0 14px;font-size:14px}
-.state a{color:#1f56ad;overflow-wrap:anywhere}
-.pub{margin-top:18px;padding-top:18px;border-top:1px solid #e3e3df}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-@media (max-width:520px){.two{grid-template-columns:1fr}}
-#msg{min-height:24px;margin:0 0 12px}
-#msg.bad{color:#b3261e}
-</style>
+<link rel="stylesheet" href="account.css">
 </head>
 <body>
 <main>
-  <div class="bar head"><h1>My exhibitions</h1><div class="bar" id="who" hidden><span class="small" id="email"></span><button id="out">Log out</button></div></div>
+  <div class="bar head"><h1>My exhibitions</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="works.html">My works</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
   <p id="msg" role="status">Loading...</p>
 
   <form class="panel" id="login" hidden>
@@ -57,33 +26,25 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #6aa7
 
   <div id="mine" hidden>
     <div class="bar" style="margin-bottom:16px"><button class="primary" id="add">New exhibition</button><span class="small" id="space"></span></div>
+    <p class="small" id="ask" hidden>You can make exhibitions here, and only you see them. To publish one, for everyone or only for people you invite, your account needs approval from the gallery. <button id="askBtn">Ask to publish</button><b id="asked">You asked, and are waiting for an answer.</b></p>
     <div id="list"></div>
+    <section class="panel wide" id="people" hidden>
+      <h2>People</h2>
+      <p class="small">Everyone with an account can make private drafts and send you works. Only people you approve here can publish exhibitions.</p>
+      <div id="peopleList"></div>
+    </section>
   </div>
 </main>
 
 <script src="config.js"></script>
 <script src="cloud.js"></script>
 <script src="supabase.js"></script>
+<script src="files.js"></script>
+<script src="account.js"></script>
 <script>
 'use strict';
-const $ = id => document.getElementById(id), here = location.href.split(/[?#]/)[0];
-const sb = CLOUD.on ? supabase.createClient(CLOUD.url, CLOUD.key) : null;
-const must = r => { if (r.error) throw r.error; return r.data; };
-const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; };
-function make(tag, props, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
-const linkOf = slug => new URL('index.html?show=' + slug, here).href;
+const linkOf = slug => new URL('gallery.html?show=' + slug, here).href;
 const slugify = t => t.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '');
-function explain(e) {
-  const m = e.message || String(e);
-  if (e.code === '23505') return 'This link name is already taken. Choose another one.';
-  if (/publications_check/.test(m)) return 'The closing date must be after the opening date.';
-  if (/slug_check/.test(m)) return 'The link name can only have small letters, numbers and dashes, and needs 3 to 60 characters.';
-  if (/row-level security/i.test(m)) return 'You have reached the number of exhibitions one account can have.';
-  return m;
-}
-// Runs a button's work, with the button switched off meanwhile, and shows what went wrong
-async function run(btn, work) { btn.disabled = true; try { await work(); } catch (e) { say(explain(e), true); } btn.disabled = false; }
-
 // ---- Account ----
 const creds = () => ({email: $('em').value.trim(), password: $('pw').value});
 $('login').onsubmit = e => { e.preventDefault(); run($('in'), async () => { say('Logging in...'); must(await sb.auth.signInWithPassword(creds())); }); };
@@ -106,7 +67,7 @@ $('reset').onsubmit = e => {
   run($('reset').querySelector('button'), async () => { must(await sb.auth.updateUser({password: $('pw2').value})); recovering = false; await view(user); say('Your new password is saved.'); });
 };
 
-let user = null, recovering = false;
+let user = null, recovering = false, invited = '', status = 'yes';          // status: may this account publish? owner, yes, asked or no. invited: the exhibition that just started taking works
 async function view(u) {
   user = u;
   $('login').hidden = !!u; $('reset').hidden = !(u && recovering); $('mine').hidden = !u || recovering; $('who').hidden = !u;
@@ -116,57 +77,128 @@ async function view(u) {
   if (recovering) return say('Choose a new password.');
   const open = new URLSearchParams(location.search).get('open');
   if (open && /^[0-9a-f-]{36}$/.test(open)) { location.replace('editor.html?id=' + open); return; }
+  let next = ''; try { next = localStorage.getItem('gallery-next') || ''; localStorage.removeItem('gallery-next'); } catch (e) {}       // another page sent this person here to log in
+  if (/^(works\.html(\?for=[0-9a-f-]{36})?|(gallery|lite)\.html\?show=[a-z0-9-]{3,60})$/.test(next)) { location.replace(next); return; }
   try { await list(); say(''); } catch (e) { say(explain(e), true); }
 }
 
 // ---- Exhibitions ----
 async function list() {
-  const [rows, pubs, used, lim] = (await Promise.all([
+  const [rows, pubs, used, lim, may, inv, sent, guests] = (await Promise.all([
     sb.from('exhibitions').select('id,title,updated_at').order('updated_at', {ascending: false}),
-    sb.from('publications').select('exhibition_id,slug,opens_at,closes_at,published_at'),
-    sb.rpc('my_storage'), sb.from('limits').select('max_exhibitions,max_bytes').single()])).map(must);
+    sb.from('publications').select('exhibition_id,slug,opens_at,closes_at,published_at,private,is_main,host,cover').order('published_at', {ascending: false}),
+    sb.rpc('my_storage'), sb.from('limits').select('max_exhibitions,max_bytes').single(),
+    sb.rpc('publishing_status'), sb.from('invitations').select('exhibition_id,code'), sb.from('submissions').select('exhibition_id').eq('status', 'sent'), sb.from('guests').select('exhibition_id,email').order('email')])).map(must);
+  status = may;
+  $('ask').hidden = status !== 'no' && status !== 'asked'; $('askBtn').hidden = status === 'asked'; $('asked').hidden = status !== 'asked';
   $('space').textContent = rows.length + ' of ' + lim.max_exhibitions + ' exhibitions, ' + Math.round(used / 1e6) + ' of ' + Math.round(lim.max_bytes / 1e6) + ' MB used';
   $('add').disabled = rows.length >= lim.max_exhibitions;
-  $('list').replaceChildren(...rows.map(r => card(r, pubs.find(p => p.exhibition_id === r.id))));
+  const host = (pubs.find(p => p.host) || {host: ''}).host;                 // the name used last time
+  $('list').replaceChildren(...rows.map(r => card(r, pubs.find(p => p.exhibition_id === r.id), guests.filter(g => g.exhibition_id === r.id).map(g => g.email), host, inv.find(i => i.exhibition_id === r.id), sent.filter(s => s.exhibition_id === r.id).length)));
   if (!rows.length) $('list').append(make('p', {className: 'panel', textContent: 'You have no exhibitions yet. Start a new one, or open the editor and save a copy of this website\'s exhibition online.'}));
+  await listPeople();
 }
+async function listPeople() {
+  $('people').hidden = status !== 'owner'; if (status !== 'owner') return;
+  const all = must(await sb.rpc('list_people'));
+  $('peopleList').replaceChildren(...all.map(p => {
+    const b = make('button', {textContent: p.approved ? 'Remove approval' : 'Approve', className: p.approved ? '' : 'primary'});
+    b.onclick = () => run(b, async () => {
+      if (p.approved && !confirm('Remove the approval of ' + p.email + '?' + (+p.on_show ? ' Their published exhibitions go offline.' : ''))) return;
+      must(await sb.rpc('set_publisher', {p_user: p.id, p_approved: !p.approved})); await listPeople();
+      say(p.approved ? p.email + ' can no longer publish.' : p.email + ' can publish now.');
+    });
+    const about = p.approved ? 'Can publish, ' + p.on_show + ' published' : p.asked_at ? 'Asked to publish on ' + CLOUD.when(p.asked_at) : 'Private drafts only';
+    return make('div', {className: 'bar row'}, make('span', {}, p.email, make('br'), make('span', {className: 'small', textContent: about})), b);
+  }));
+  if (!all.length) $('peopleList').append(make('p', {className: 'small', textContent: 'Nobody else has an account yet.'}));
+}
+$('askBtn').onclick = () => run($('askBtn'), async () => { must(await sb.rpc('ask_to_publish')); await list(); say('The gallery can now see that you want to publish.'); });
 function stateText(r, p) {
   if (!p) return 'Draft, only you can see it';
+  if (status === 'no' || status === 'asked') return 'Offline, because your account is not approved to publish at the moment';
   const now = Date.now(), when = CLOUD.when;
   let t = p.closes_at && new Date(p.closes_at) <= now ? 'Closed on ' + when(p.closes_at) : p.opens_at && new Date(p.opens_at) > now ? 'Opens on ' + when(p.opens_at) : 'Open now' + (p.closes_at ? ', closes on ' + when(p.closes_at) : '');
+  t += p.private ? '. Private, only for people you invited' : p.is_main ? '. The main gallery on the home screen' : '. For everyone';
   if (new Date(r.updated_at) > new Date(p.published_at)) t += '. Your latest changes are not published yet';
   return t;
 }
 const toField = t => { if (!t) return ''; const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const fromField = v => v ? new Date(v).toISOString() : null;
-function card(r, p) {
+const pictures = {};                            // exhibition -> its pictures and their stored files, for choosing the one on the home screen
+async function loadPictures(id) {
+  const x = must(await sb.from('exhibitions').select('data,files').eq('id', id).single()), seen = new Set();
+  pictures[id] = (x.data.art || []).filter(a => a.img && x.files[a.img] && !seen.has(a.img) && seen.add(a.img)).map(a => ({title: a.title || a.img, file: x.files[a.img]}));
+}
+async function makeCover(id, file) {            // a small copy, so the home screen stays light. Gives its stored name
+  const store = sb.storage.from('exhibitions'), [from] = must(await store.createSignedUrls([id + '/' + file], 600)), r = from.signedUrl && await fetch(from.signedUrl);
+  if (!r || !r.ok) throw new Error('The picture for the home screen could not be loaded. Try again, or choose another one.');
+  const {blob} = await resizeImage(await r.blob(), 800), name = await storedName(blob, 'jpg');
+  const up = await store.upload(id + '/' + name, blob, {contentType: 'image/jpeg', cacheControl: '31536000'});
+  if (up.error && !(String(up.error.statusCode || up.error.status) === '409' || /exists/i.test(up.error.message))) throw new Error(/row-level security|unauthorized/i.test(up.error.message) ? 'There is no space left in your account for the picture on the home screen. Delete an exhibition, or use smaller files.' : up.error.message);
+  return name;
+}
+function card(r, p, guests, lastHost, inv, waiting) {
+  const mayPublish = status === 'owner' || status === 'yes';
   const btn = (textContent, className, work) => { const b = make('button', {textContent, className}); b.onclick = () => run(b, () => work(b)); return b; };
   const state = make('div', {className: 'state'}, stateText(r, p)), box = make('section', {className: 'panel'});
   if (p) state.append(make('br'), make('a', {href: linkOf(p.slug), textContent: linkOf(p.slug), target: '_blank'}));
   const slug = make('input', {value: p ? p.slug : slugify(r.title), maxLength: 60, required: true, pattern: '[a-z0-9][a-z0-9\\-]{1,58}[a-z0-9]', title: 'Small letters, numbers and dashes, 3 to 60 characters'});
   const opens = make('input', {type: 'datetime-local', value: toField(p && p.opens_at)}), closes = make('input', {type: 'datetime-local', value: toField(p && p.closes_at)});
+  const host = make('input', {value: p ? p.host : lastHost, maxLength: 60, autocomplete: 'off'}), cover = make('select', {}), coverRow = make('label', {}, 'Picture on the home screen', cover);
+  const who = make('select', {}, make('option', {value: '', textContent: 'Everyone. It is listed on the home screen'}), make('option', {value: '1', textContent: 'Private. Only people you invite'}));
+  const emails = make('textarea', {value: guests.join('\n'), placeholder: 'name@example.com'});
+  const invite = make('div', {}, make('label', {}, 'Email addresses of the people you invite, one per line', emails),
+    make('p', {className: 'small', textContent: 'They see this gallery on the home screen after they log in with that address. No email is sent to them, so send them the link yourself.'}));
+  who.value = p && p.private ? '1' : ''; (who.onchange = () => { invite.hidden = !who.value; })();
+  const showForm = async () => {
+    if (form.hidden) {
+      await loadPictures(r.id);
+      const all = pictures[r.id].map((x, i) => make('option', {value: String(i), textContent: x.title}));
+      cover.replaceChildren(...(p && p.cover ? [make('option', {value: '', textContent: 'Keep the current picture'})] : []), ...all); coverRow.hidden = !all.length;
+    }
+    form.hidden = !form.hidden;
+  };
   const send = content => async () => {
     if (!form.reportValidity()) return;
-    must(await sb.rpc('publish_exhibition', {p_id: r.id, p_slug: slug.value, p_opens: fromField(opens.value), p_closes: fromField(closes.value), p_content: content}));
-    await list(); say(content ? 'Published "' + r.title + '".' : 'Saved the link and dates of "' + r.title + '".');
+    say('Publishing...');
+    const chosen = cover.value === '' ? null : await makeCover(r.id, pictures[r.id][+cover.value].file);
+    must(await sb.rpc('publish_exhibition', {p_id: r.id, p_slug: slug.value, p_opens: fromField(opens.value), p_closes: fromField(closes.value), p_content: content,
+      p_private: !!who.value, p_host: host.value, p_cover: chosen, p_guests: who.value ? emails.value.split(/[\s,;]+/).filter(Boolean) : null}));
+    await list(); say(content ? 'Published "' + r.title + '".' : 'Saved the settings of "' + r.title + '".');
   };
   const form = make('form', {className: 'pub', hidden: true, onsubmit: e => e.preventDefault()},
     make('label', {}, 'Link name (the end of the address visitors open)', slug),
+    make('label', {}, 'Who can see it', who), invite,
+    make('div', {className: 'two'}, make('label', {}, 'Name that visitors see', host), coverRow),
     make('div', {className: 'two'}, make('label', {}, 'Opens (empty: right away)', opens), make('label', {}, 'Closes (empty: never)', closes)),
     make('p', {className: 'small', textContent: 'Times are in your own time zone. If you change the link name, the old link stops working.'}),
-    make('div', {className: 'bar'}, btn(p ? 'Publish latest version' : 'Publish', 'primary', send(true)), ...(p ? [btn('Save link and dates only', '', send(false)),
+    make('div', {className: 'bar'}, btn(p ? 'Publish latest version' : 'Publish', 'primary', send(true)), ...(p ? [btn('Save settings only', '', send(false)),
       btn('Take offline', 'danger', async () => { if (!confirm('Take "' + r.title + '" offline? The link stops working. Your draft stays.')) return; must(await sb.from('publications').delete().eq('exhibition_id', r.id)); await list(); say('"' + r.title + '" is offline.'); })] : [])));
   form.querySelectorAll('button').forEach(b => { b.type = 'button'; });
+  const artists = make('div', {className: 'pub', hidden: !inv || invited !== r.id}), artistLink = inv && new URL('works.html?for=' + inv.code, here).href;
+  if (inv) artists.append(make('label', {}, 'Link for artists', make('input', {value: artistLink, readOnly: true, onfocus: e => e.target.select()})),
+    make('p', {className: 'small', textContent: 'Send this link to the artists you want to invite. They log in, upload their work and send it to this exhibition. You then hang it or decline it in the editor, under "Works from artists".'}),
+    make('div', {className: 'bar'}, btn('Copy link for artists', '', async () => { await navigator.clipboard.writeText(artistLink); say('Link for artists copied.'); }),
+      btn('Stop taking works', 'danger', async () => { if (!confirm('Stop taking works? The link for artists stops working. Works you already received stay.')) return; must(await sb.from('invitations').delete().eq('exhibition_id', r.id)); await list(); say('"' + r.title + '" no longer takes works.'); })));
+  if (waiting) state.append(make('br'), waiting + (waiting === 1 ? ' work' : ' works') + ' from artists to look at. Press Edit to see ' + (waiting === 1 ? 'it' : 'them') + '.');
   box.append(make('h2', {textContent: r.title}), state, make('div', {className: 'bar'},
     btn('Edit', 'primary', async () => { location.href = 'editor.html?id=' + r.id; }),
-    btn(p ? 'Link and dates' : 'Publish...', '', async () => { form.hidden = !form.hidden; }),
+    ...(mayPublish || p ? [btn(p ? 'Publish settings' : 'Publish...', '', showForm)] : []),
+    ...(status === 'owner' && p && !p.private ? [btn(p.is_main ? 'Stop using as main gallery' : 'Make main gallery', '', async () => {
+      must(await sb.rpc('set_main_gallery', {p_id: p.is_main ? null : r.id})); await list(); say(p.is_main ? 'The home screen shows this website\'s own exhibition as the main gallery again.' : '"' + r.title + '" is the main gallery now.');
+    })] : []),
+    btn('Invite artists', '', async () => {
+      if (!inv) { must(await sb.from('invitations').insert({exhibition_id: r.id})); invited = r.id; await list(); invited = ''; say('"' + r.title + '" now takes works. Send the link below to your artists.'); return; }
+      artists.hidden = !artists.hidden;
+    }),
     ...(p ? [btn('Copy link', '', async () => { await navigator.clipboard.writeText(linkOf(p.slug)); say('Link copied.'); })] : []),
     btn('Delete', 'danger', async () => {
       if (!confirm('Delete "' + r.title + '" and its files? This cannot be undone.' + (p ? ' Its public link stops working too.' : ''))) return;
       const store = sb.storage.from('exhibitions'); let files;
       while ((files = must(await store.list(r.id, {limit: 1000}))).length) { if (!must(await store.remove(files.map(f => r.id + '/' + f.name))).length) throw new Error('The files could not be deleted. Try again.'); }
       must(await sb.from('exhibitions').delete().eq('id', r.id)); await list(); say('Deleted "' + r.title + '".');
-    })), form);
+    })), form, artists);
   return box;
 }
 $('add').onclick = () => run($('add'), async () => {

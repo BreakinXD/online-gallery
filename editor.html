@@ -43,6 +43,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .frow{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;margin:4px 0;word-break:break-all}
 .frow em{color:#5b5b60;font-style:normal;white-space:nowrap}
 .frow button{padding:2px 8px}
+.sent{display:grid;grid-template-columns:88px 1fr;gap:12px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}
+.sent .pic{width:88px;height:88px;object-fit:contain;background:#ecece8;display:flex;align-items:center;justify-content:center}
+.sent .bar{margin:8px 0 0}
 #status{font-size:13px;color:#2a6fdb;min-height:18px;margin:6px 0 0}
 #draft{background:#fff6d6;border:1px solid #e6cf7a;padding:10px;font-size:13px;margin-bottom:12px}
 #draft button{margin:8px 8px 0 0}
@@ -100,6 +103,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div id="workBox"></div>
     </details>
 
+    <details open id="fromArtists" hidden><summary>Works from artists</summary>
+      <div id="artistBox"></div>
+    </details>
+
     <details open><summary>Weight check</summary>
       <div class="bar" style="margin-top:8px"><button id="weighBtn">Check weight</button><button id="shrinkBtn">Shrink heavy files</button></div>
       <div id="weighOut" class="hint">Estimates how heavy your exhibition is for weak computers and slow connections.</div>
@@ -116,6 +123,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <script src="config.js"></script>
 <script src="cloud.js"></script>
 <script src="supabase.js"></script>
+<script src="files.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -578,7 +586,7 @@ function panelWork() {
   if ($('wWall')) $('wWall').onchange = e => { a.wall = e.target.value; touch(); };
   if ($('wspin')) $('wspin').onchange = e => { a.spin = e.target.checked; touch(); };
   if ($('wsound')) $('wsound').onchange = e => { a.sound = e.target.checked; touch(); };
-  $('delWork').onclick = () => { if (!confirm('Delete "' + (a.title || 'this work') + '"?')) return; data.art = data.art.filter(w => w !== a); selWork = null; panelWork(); touch(); };
+  $('delWork').onclick = () => { if (!confirm('Delete "' + (a.title || 'this work') + '"?')) return; data.art = data.art.filter(w => w !== a); selWork = null; panelWork(); touch(); drawSent(); };
 }
 $('workSel').onchange = e => { selWork = data.art[+e.target.value]; panelWork(); draw(); };
 function freeSpot(r) {                         // the first wall position in a room that is not taken and not in a doorway
@@ -614,32 +622,11 @@ const openDB = () => idb || (idb = new Promise((res, rej) => { const rq = indexe
 const dbDo = (mode, fn) => openDB().then(db => new Promise((res, rej) => { const rq = fn(db.transaction('files', mode).objectStore('files')); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }));
 const dbPut = (k, v) => dbDo('readwrite', s => s.put(v, k)), dbDel = k => dbDo('readwrite', s => s.delete(k)), dbClear = () => dbDo('readwrite', s => s.clear());
 const dbKeys = () => dbDo('readonly', s => s.getAllKeys()), dbGet = k => dbDo('readonly', s => s.get(k));
-const kb = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
-const slug = n => n.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'file';
-const extOf = n => (n.match(/\.([^.]+)$/) || [0, ''])[1].toLowerCase();
 function pick(accept, multiple) {
   return new Promise(res => { const i = $('pick'); i.accept = accept; i.multiple = !!multiple; i.value = ''; i.onchange = () => res([...i.files]); i.click(); });
 }
-async function resizeImage(file) {
-  const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const q = c.getContext('2d'); q.fillStyle = '#fff'; q.fillRect(0, 0, w, h); q.drawImage(bmp, 0, 0, w, h);
-  return {w, h, blob: await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85))};
-}
 async function addFile(file) {
-  const ext = extOf(file.name); let folder, blob = file, name = slug(file.name) + '.' + ext, note = '';
-  if (file.type.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) {
-    folder = 'art'; const r = await resizeImage(file); blob = r.blob; name = slug(file.name) + '.jpg'; note = r.w + ' x ' + r.h + ', ' + kb(blob.size);
-  } else if (file.type.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) {
-    if (file.size > 25e6) throw new Error('This video is ' + kb(file.size) + '. The GitHub website cannot upload files over 25 MB, and big videos are slow for visitors. Compress it first (for example with HandBrake, preset "Fast 720p30"), then add it again.');
-    folder = 'video'; note = file.size > 20e6 ? 'large video, ' + kb(file.size) + '. Under about 20 MB loads faster' : kb(file.size);
-    if (ext === 'mov') note += '. MP4 (H.264) plays on every browser, MOV may not';
-  } else if (ext === 'glb') {
-    if (file.size > 20e6) throw new Error('This model is ' + kb(file.size) + ', which is too heavy for weak computers. Use a simpler model (under about 5 MB).');
-    folder = 'models'; const r = await shrinkGlb(file); blob = r.blob; note = r.changed ? 'textures shrunk, ' + kb(file.size) + ' to ' + kb(blob.size) : kb(file.size);
-    if (blob.size > 5e6) note += '. Over 5 MB loads slowly on weak computers';
-  }
-  else if (file.type.startsWith('audio/') || ['mp3', 'ogg', 'm4a', 'wav'].includes(ext)) { if (file.size > 25e6) throw new Error('This music file is ' + kb(file.size) + '. The GitHub website cannot upload files over 25 MB. Use a smaller MP3.'); folder = 'music'; note = file.size > 8e6 ? 'large file, ' + kb(file.size) : kb(file.size); }
-  else throw new Error('This kind of file is not supported (use an image, MP4 video, .glb model or MP3).');
+  const {folder, name, blob, note} = await prepareFile(file);
   const path = folder + '/' + name;
   try { await dbPut(path, {blob, size: blob.size, added: Date.now()}); } catch (e) { throw new Error('This browser cannot keep files (private window?).'); }
   refreshFiles(); return {path, note};
@@ -680,34 +667,6 @@ $('zipBtn').onclick = async () => {
 $('clearFiles').onclick = async () => { if (!confirm('Clear this list? Only do this after you uploaded the files to GitHub, because Preview will no longer show them from this browser.')) return; await dbClear(); refreshFiles(); };
 
 // ---- Shrinking: images and the textures inside 3D models (a 4096 pixel texture needs about 64 MB of graphics memory) ----
-async function shrinkGlb(blob, maxPx = 1024) {
-  const buf = await blob.arrayBuffer(), dv = new DataView(buf);
-  if (dv.getUint32(0, true) !== 0x46546C67) return {blob, changed: false};
-  const jl = dv.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl)));
-  const binLen = dv.getUint32(20 + jl, true), bin = new Uint8Array(buf, 20 + jl + 8, binLen), repl = {};
-  for (const im of json.images || []) {
-    if (im.bufferView === undefined) continue;
-    const bv = json.bufferViews[im.bufferView], o = bv.byteOffset || 0, bmp = await createImageBitmap(new Blob([bin.slice(o, o + bv.byteLength)], {type: im.mimeType}));
-    if (Math.max(bmp.width, bmp.height) <= maxPx) continue;
-    const k = maxPx / Math.max(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const keepPng = im.mimeType === 'image/png', out = await new Promise(r => c.toBlob(r, keepPng ? 'image/png' : 'image/jpeg', 0.85));
-    repl[im.bufferView] = new Uint8Array(await out.arrayBuffer()); im.mimeType = keepPng ? 'image/png' : 'image/jpeg';
-  }
-  if (!Object.keys(repl).length) return {blob, changed: false};
-  const parts = []; let off = 0;
-  json.bufferViews.forEach((bv, i) => {
-    const o = bv.byteOffset || 0, data = repl[i] || bin.slice(o, o + bv.byteLength);
-    bv.byteOffset = off; bv.byteLength = data.length; parts.push(data); off += data.length;
-    const pad = (4 - off % 4) % 4; if (pad) { parts.push(new Uint8Array(pad)); off += pad; }
-  });
-  json.buffers[0].byteLength = off;
-  const js = new TextEncoder().encode(JSON.stringify(json)), jb = new Uint8Array(js.length + (4 - js.length % 4) % 4).fill(0x20); jb.set(js);
-  const h = new DataView(new ArrayBuffer(12)), jh = new DataView(new ArrayBuffer(8)), bh = new DataView(new ArrayBuffer(8));
-  h.setUint32(0, 0x46546C67, true); h.setUint32(4, 2, true); h.setUint32(8, 12 + 8 + jb.length + 8 + off, true);
-  jh.setUint32(0, jb.length, true); jh.setUint32(4, 0x4E4F534A, true); bh.setUint32(0, off, true); bh.setUint32(4, 0x004E4942, true);
-  return {blob: new Blob([h, jh, jb, bh, ...parts], {type: 'model/gltf-binary'}), changed: true};
-}
 async function getBlob(path) {                  // a file from this browser's list, or from the site
   let plain = path; try { plain = decodeURIComponent(path); } catch (e) {}
   for (const k of [path, plain]) { try { const v = await dbGet(k); if (v) return v.blob; } catch (e) {} }
@@ -778,7 +737,7 @@ async function weigh() {
     (tips.length ? '<p>What to improve:</p><ul>' + tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<p>Nothing to improve.</p>');
 }
 $('weighBtn').onclick = () => { $('weighOut').textContent = 'Measuring...'; weigh().catch(err => { $('weighOut').textContent = 'Could not measure: ' + err.message; }); };
-$('walk').onclick = () => { touch(); window.open('index.html?preview=1' + draftId + '&room=' + encodeURIComponent((selRoom || data.rooms[0]).id), '_blank'); };
+$('walk').onclick = () => { touch(); window.open('gallery.html?preview=1' + draftId + '&room=' + encodeURIComponent((selRoom || data.rooms[0]).id), '_blank'); };
 
 // ---- Files and preview -----------------------------------------------------------------------------------------------------
 $('save').onclick = () => {
@@ -792,7 +751,7 @@ $('loadIn').onchange = e => {
   f.text().then(t => { data = normalize(JSON.parse(t)); selRoom = null; selWork = null; refresh(); fit(); touch(); setStatus('Loaded ' + f.name + '.'); }).catch(() => setStatus('That file could not be read.'));
   e.target.value = '';
 };
-$('preview').onclick = () => { touch(); window.open('index.html?preview=1' + draftId, '_blank'); };
+$('preview').onclick = () => { touch(); window.open('gallery.html?preview=1' + draftId, '_blank'); };
 
 function refresh() { panelExhibition(); panelRoom(); panelWork(); draw(); }
 function start(d) {
@@ -813,7 +772,6 @@ const onlineSizes = {};                         // stored file name -> size, for
 // row: the exhibition as it was last saved online. urls: temporary addresses of its files
 async function readSizes() { if (row) must(await sb.storage.from('exhibitions').list(row.id, {limit: 1000})).forEach(f => { onlineSizes[f.name] = f.metadata && f.metadata.size; }); }
 function onlineUrl(path) { return urls[path] || path; }
-const TYPES = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a: 'audio/mp4', wav: 'audio/wav', glb: 'model/gltf-binary'};
 const must = r => { if (r.error) throw r.error; return r.data; };
 const isDone = e => String(e.statusCode || e.status) === '409' || /exists/i.test(e.message);
 async function localFile(path) {                // a file added in this browser and not saved online yet
@@ -828,8 +786,8 @@ async function signFiles(id, files) {           // temporary addresses, so Previ
   try { localStorage.setItem(CLOUD.filesKey, JSON.stringify(urls)); } catch (e) {}
 }
 async function removeUnused(id, files) {        // files that neither the draft nor the published version uses any more
-  const pub = must(await sb.from('publications').select('files').eq('exhibition_id', id).maybeSingle());
-  const keep = new Set([...Object.values(files), ...Object.values(pub ? pub.files : {})]);
+  const pub = must(await sb.from('publications').select('files,cover').eq('exhibition_id', id).maybeSingle());
+  const keep = new Set([...Object.values(files), ...Object.values(pub ? pub.files : {}), pub && pub.cover]);
   const old = must(await sb.storage.from('exhibitions').list(id, {limit: 1000})).map(f => f.name).filter(n => !keep.has(n));
   if (old.length) must(await sb.storage.from('exhibitions').remove(old.map(n => id + '/' + n)));
 }
@@ -847,8 +805,7 @@ async function saveOnline() {
       if (!blob) try { const r = await fetch(path); if (r.ok) blob = await r.blob(); } catch (e) {}
       const ext = extOf(path);
       if (!blob || !TYPES[ext]) { missing.push(path); continue; }
-      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].slice(0, 20).map(b => b.toString(16).padStart(2, '0')).join('');
-      files[path] = hash + '.' + ext;
+      files[path] = await storedName(blob, ext);
       const up = await sb.storage.from('exhibitions').upload(id + '/' + files[path], new Blob([blob], {type: TYPES[ext]}), {contentType: TYPES[ext], cacheControl: '31536000'});
       if (up.error && !isDone(up.error)) throw new Error(/row-level security|unauthorized/i.test(up.error.message) ? 'There is no space left in your account. Delete an exhibition, or use smaller files.' : path + ': ' + up.error.message);
       if (mine) uploaded.push(mine);
@@ -864,11 +821,13 @@ async function saveOnline() {
     throw e;
   }
   let note = '';
+  const hung = data.art.map(a => a.sub).filter(Boolean);
+  if (hung.length) { const r = await sb.from('submissions').update({status: 'accepted'}).eq('exhibition_id', id).eq('status', 'sent').in('id', hung); if (r.error) note = ' The artists could not be told that their work was accepted. It will be tried again at the next save.'; }
   try {
     await signFiles(id, files);                   // from here on the files are read from your account, not from this browser
     for (const f of uploaded) { const now = await dbGet(f.key); if (now && now.added === f.added) await dbDel(f.key); }
     await removeUnused(id, files);
-  } catch (e) { note = ' Tidying up did not finish, and will be tried again at the next save.'; }
+  } catch (e) { note += ' Tidying up did not finish, and will be tried again at the next save.'; }
   if (serialize(data) === text) try { localStorage.removeItem(CLOUD.draftKey); } catch (e) {}
   refreshFiles();
   setStatus('Saved online.' + (missing.length ? ' These files were not found, so they are missing: ' + missing.join(', ') + '.' : '') + note);
@@ -880,6 +839,44 @@ $('onSave').onclick = async () => {
   saving = false; $('onSave').disabled = false;
 };
 $('onMine').onclick = () => { location.href = 'my.html'; };
+// ---- Works that artists sent to this exhibition (they upload them on works.html) ----
+async function showSent() {
+  const list = must(await sb.from('submissions').select('id,status,works(*)').eq('exhibition_id', CLOUD.id).neq('status', 'declined').order('created_at')).filter(s => s.works);
+  const paths = list.map(s => s.works.owner + '/' + s.works.file), address = {};
+  if (paths.length) must(await sb.storage.from('works').createSignedUrls(paths, CLOUD.DAY)).forEach(u => { if (u.signedUrl) address[u.path] = u.signedUrl; });
+  const draw = () => {
+    const box = $('artistBox'), left = list.filter(s => !data.art.some(a => a.sub === s.id));
+    $('fromArtists').hidden = false;
+    box.innerHTML = left.map(s => { const w = s.works, url = address[w.owner + '/' + w.file];
+      return `<div class="sent">${w.type === 'sculpture' || w.type === 'video' ? `<div class="pic">${w.type === 'video' ? 'Video' : '3D model'}</div>` : `<img class="pic" src="${esc(url)}" alt="" loading="lazy">`}
+        <div><b>${esc(w.title)}</b><br>${esc([w.artist, w.year, w.medium].filter(Boolean).join(', '))}${s.status === 'accepted' ? '<br>Accepted before, not hanging now' : ''}
+        <div class="bar"><button data-hang="${s.id}">Hang it</button>${url && w.type === 'video' ? `<a href="${esc(url)}" target="_blank" rel="noopener">Watch</a>` : ''}<button data-no="${s.id}" class="danger">Decline</button></div></div></div>`; }).join('') ||
+      '<p class="hint">No works are waiting. To let artists send you works, press "Invite artists" in My exhibitions.</p>';
+    const go = (key, work) => box.querySelectorAll('[data-' + key + ']').forEach(b => b.onclick = async () => {
+      b.disabled = true; try { await work(list.find(s => s.id === b.dataset[key])); draw(); } catch (e) { setStatus(e.message); b.disabled = false; }
+    });
+    go('hang', async s => { await hang(s, address[s.works.owner + '/' + s.works.file]); });
+    go('no', async s => {
+      if (!confirm('Decline "' + s.works.title + '"? The artist sees that it was declined, and it disappears from this list.')) return;
+      must(await sb.from('submissions').update({status: 'declined'}).eq('id', s.id)); list.splice(list.indexOf(s), 1); setStatus('Declined "' + s.works.title + '".');
+    });
+  };
+  drawSent = draw; draw();
+}
+let drawSent = () => {};
+async function hang(s, url) {
+  const w = s.works, r = await fetch(url).catch(() => null); if (!r || !r.ok) throw new Error('The file of "' + w.title + '" could not be loaded. Reload the page and try again.');
+  let blob = await r.blob(); const ext = extOf(w.file);
+  if (w.type === 'sculpture') blob = (await prepareFile(new File([blob], w.file))).blob;
+  const path = {video: 'video', sculpture: 'models'}[w.type] || 'art', name = path + '/' + slug(w.title) + '-' + s.id.slice(0, 8) + '.' + ext;
+  try { await dbPut(name, {blob, size: blob.size, added: Date.now()}); } catch (e) { throw new Error('This browser cannot keep files (private window?).'); }
+  const room = selRoom || data.rooms[0], a = blankWork(room, freeSpot(room));
+  if (w.type) setType(a, w.type);
+  Object.assign(a, {title: w.title, artist: w.artist, year: /^\d+$/.test(w.year) ? +w.year : w.year, medium: w.medium, desc: w.about, price: w.price || 'Not for sale', contact: w.contact, sub: s.id});
+  a[fileKey(a)] = name; if (w.height) a[w.type === 'sculpture' ? 'size' : 'h'] = +w.height;
+  data.art.push(a); selWork = a; panelWork(); refreshFiles(); touch();
+  setStatus('Hung "' + w.title + '" in ' + room.name + '. Drag it on the plan to move it, then press Save online.');
+}
 async function startOnline() {
   const say = t => { $('onBox').textContent = t; };
   if (!sb) return say('Accounts are not connected on this site yet.');
@@ -903,6 +900,7 @@ async function openEditor() {
     const got = must(await sb.from('exhibitions').select('id,updated_at,files,data').eq('id', CLOUD.id).maybeSingle());
     if (!got) { $('onSave').hidden = true; return setStatus('This exhibition was not found in your account.'); }
     row = got; await signFiles(row.id, row.files); start(row.data);
+    showSent().catch(() => {});             // the exhibition itself works without this list
   } catch (e) { $('onSave').hidden = true; setStatus('The exhibition could not be opened: ' + e.message); }
 }
 openEditor();

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My works</title>
+<link rel="stylesheet" href="account.css">
+</head>
+<body>
+<main>
+  <div class="bar head"><h1>My works</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="my.html">My exhibitions</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
+  <section class="panel" id="invite" hidden><h2 id="inviteTitle"></h2><p style="margin:8px 0 0" id="inviteText"></p></section>
+  <p id="msg" role="status">Loading...</p>
+  <button class="primary" id="login" hidden>Log in or create an account</button>
+
+  <div id="mine" hidden>
+    <div class="bar" style="margin-bottom:16px"><button class="primary" id="add">Add a work</button><span class="small" id="space"></span></div>
+    <form class="panel" id="form" hidden>
+      <h2 id="formTitle" style="margin-bottom:16px"></h2>
+      <div id="fileRow"><label>File: an image, an MP4 video or a .glb 3D model <input id="file" type="file" accept="image/*,video/*,.glb"></label></div>
+      <label id="kindRow" hidden>Kind <select id="kind"><option value="">Painting, drawing or digital image</option><option value="photo">Photograph</option></select></label>
+      <label>Title <input id="title" maxlength="200" required></label>
+      <div class="two"><label>Artist <input id="artist" maxlength="200" required></label><label>Year <input id="year" maxlength="40"></label></div>
+      <div class="two"><label>Medium (for example oil on canvas) <input id="medium" maxlength="200"></label><label>Real height in metres (optional) <input id="height" type="number" min="0.05" max="10" step="0.01"></label></div>
+      <label>Description <textarea id="about" maxlength="3000"></textarea></label>
+      <div class="two"><label>Price (optional) <input id="price" maxlength="100"></label><label>Contact (optional, visitors can see it) <input id="contact" maxlength="200"></label></div>
+      <label class="chk" id="rightsRow"><input id="rights" type="checkbox"><span>I made this work, or I have permission to show it in public.</span></label>
+      <div class="bar"><button class="primary" id="save">Upload</button><button type="button" id="cancel">Cancel</button></div>
+    </form>
+    <div id="list"></div>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script src="supabase.js"></script>
+<script src="files.js"></script>
+<script src="account.js"></script>
+<script>
+'use strict';
+// Artists keep their works here and send them to exhibitions. An address ending in ?for=code comes from an exhibition that takes works.
+const param = new URLSearchParams(location.search).get('for') || '', code = /^[0-9a-f-]{36}$/.test(param) ? param : '';
+const FIELDS = ['title', 'artist', 'year', 'medium', 'about', 'price', 'contact'], KINDS = {'': 'Image', photo: 'Photograph', video: 'Video', sculpture: '3D model'};
+const SENT = {sent: 'waiting for an answer', accepted: 'accepted', declined: 'declined'};
+let user = null, works = [], editing = null, invitedTo = null;       // invitedTo: id and title of the exhibition this address belongs to
+const store = () => sb.storage.from('works'), pathOf = w => user.id + '/' + w.file;
+
+$('login').onclick = () => { try { localStorage.setItem('gallery-next', 'works.html' + (code ? '?for=' + code : '')); } catch (e) {} location.href = 'my.html'; };
+$('out').onclick = () => run($('out'), async () => { must(await sb.auth.signOut({scope: 'local'})); });
+
+// ---- The list ----
+async function list() {
+  const [rows, sent, used, lim] = (await Promise.all([
+    sb.from('works').select('*').eq('owner', user.id).order('created_at', {ascending: false}),
+    sb.from('submissions').select('id,work_id,exhibition_id,exhibition_title,status'),
+    sb.rpc('my_storage'), sb.from('limits').select('max_works,max_bytes').single()])).map(must);
+  const address = {}, names = [...new Set(rows.map(pathOf))];
+  if (names.length) must(await store().createSignedUrls(names, 3600)).forEach(u => { if (u.signedUrl) address[u.path] = u.signedUrl; });
+  works = rows;
+  $('space').textContent = rows.length + ' of ' + lim.max_works + ' works, ' + Math.round(used / 1e6) + ' of ' + Math.round(lim.max_bytes / 1e6) + ' MB used';
+  $('add').disabled = rows.length >= lim.max_works;
+  $('list').replaceChildren(...rows.map(w => card(w, address[pathOf(w)], sent.filter(s => s.work_id === w.id))));
+  if (!rows.length) $('list').append(make('p', {className: 'panel', textContent: 'You have no works yet. Add your first one: an image, a short video or a 3D model, with the text for its label.'}));
+}
+function card(w, url, sent) {
+  const btn = (textContent, className, work) => { const b = make('button', {textContent, className}); b.onclick = () => run(b, work); return b; };
+  const flat = w.type === '' || w.type === 'photo', state = make('div', {className: 'state'}, [w.artist, w.year, w.medium].filter(Boolean).join(', '));
+  sent.forEach(s => {
+    state.append(make('br'), 'Sent to "' + s.exhibition_title + '": ' + SENT[s.status] + ' ');
+    if (s.status === 'sent') state.append(btn('Take back', 'plain', async () => { must(await sb.from('submissions').delete().eq('id', s.id)); await list(); say('Took "' + w.title + '" back.'); }));
+  });
+  const buttons = make('div', {className: 'bar'});
+  if (invitedTo && !sent.some(s => s.exhibition_id === invitedTo.id)) buttons.append(btn('Send to "' + invitedTo.title + '"', 'primary', async () => { must(await sb.rpc('send_work', {p_code: code, p_work: w.id})); await list(); say('Sent "' + w.title + '". You can see the answer here.'); }));
+  buttons.append(btn('Edit label', '', async () => openForm(w)), btn('Delete', 'danger', async () => {
+    if (!confirm('Delete "' + w.title + '"? This cannot be undone.' + (sent.some(s => s.status === 'accepted') ? ' An exhibition that accepted it keeps its own copy. Ask the exhibition to take it down.' : ''))) return;
+    if (!works.some(o => o !== w && o.file === w.file)) must(await store().remove([pathOf(w)]));
+    must(await sb.from('works').delete().eq('id', w.id)); await list(); say('Deleted "' + w.title + '".');
+  }));
+  return make('section', {className: 'panel work'},
+    flat && url ? make('img', {className: 'thumb', src: url, alt: '', loading: 'lazy'}) : make('div', {className: 'thumb', textContent: KINDS[w.type]}),
+    make('div', {}, make('h2', {textContent: w.title}), state, buttons));
+}
+
+// ---- Adding a work, or changing its label ----
+function openForm(w) {
+  editing = w; $('form').reset(); $('form').hidden = false; $('kindRow').hidden = true;
+  $('fileRow').hidden = $('rightsRow').hidden = !!w; $('file').required = $('rights').required = !w;
+  $('formTitle').textContent = w ? 'Edit label' : 'Add a work'; $('save').textContent = w ? 'Save label' : 'Upload';
+  if (w) { FIELDS.forEach(k => { $(k).value = w[k]; }); $('height').value = w.height || ''; }
+  else if (works.length) $('artist').value = works[0].artist;
+  $('form').scrollIntoView({block: 'start'}); (w ? $('title') : $('file')).focus();
+}
+$('add').onclick = () => openForm(null);
+$('cancel').onclick = () => { $('form').hidden = true; };
+$('file').onchange = () => {
+  const f = $('file').files[0]; if (!f) return;
+  $('kindRow').hidden = !(f.type.startsWith('image/'));
+  if (!$('title').value) $('title').value = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 200);
+};
+$('form').onsubmit = e => {
+  e.preventDefault();
+  run($('save'), async () => {
+    const label = {height: $('height').value ? +$('height').value : null}; FIELDS.forEach(k => { label[k] = $(k).value.trim(); });
+    if (editing) { must(await sb.from('works').update(label).eq('id', editing.id)); }
+    else {
+      say('Preparing the file...');
+      const got = await prepareFile($('file').files[0]), ext = extOf(got.name);
+      if (got.folder === 'music') throw new Error('Choose an image, a video or a .glb 3D model.');
+      const file = await storedName(got.blob, ext), known = works.some(w => w.file === file);
+      say('Uploading...');
+      const up = await store().upload(user.id + '/' + file, new Blob([got.blob], {type: TYPES[ext]}), {contentType: TYPES[ext], cacheControl: '31536000'});
+      if (up.error && !(String(up.error.statusCode || up.error.status) === '409' || /exists/i.test(up.error.message))) throw new Error(/row-level security|unauthorized/i.test(up.error.message) ? 'There is no space left in your account. Delete a work or an exhibition, or use a smaller file.' : up.error.message);
+      const add = await sb.from('works').insert({...label, file, type: {video: 'video', models: 'sculpture'}[got.folder] || $('kind').value, has_rights: $('rights').checked});
+      if (add.error) { if (!known) await store().remove([user.id + '/' + file]); throw add.error; }
+    }
+    $('form').hidden = true; await list(); say(editing ? 'Label saved.' : 'Uploaded "' + label.title + '".' + (invitedTo ? ' Now press the send button next to it.' : ''));
+  });
+};
+
+// ---- Start ----
+async function view(u) {
+  user = u; $('mine').hidden = $('who').hidden = !u; $('login').hidden = !!u; $('form').hidden = true; $('list').textContent = '';
+  if (code && !invitedTo) {
+    invitedTo = must(await sb.rpc('get_invitation', {p_code: code}));
+    $('invite').hidden = false;
+    $('inviteTitle').textContent = !invitedTo ? 'This link does not work any more' : '"' + invitedTo.title + '" is looking for works';
+    $('inviteText').textContent = !invitedTo ? 'The exhibition stopped taking works. You can still keep your own works here.' : 'Upload your work below and send it. The person who makes the exhibition decides what hangs in it.';
+  }
+  if (!u) return say('Log in to upload your works and send them to exhibitions.');
+  $('email').textContent = u.email || ''; await list(); say('');
+}
+if (!sb) say('Accounts are not connected on this site yet.');
+else {
+  let shown;
+  sb.auth.onAuthStateChange((event, session) => {
+    const u = session && session.user, id = u ? u.id : '';
+    if (id === shown) return; shown = id;
+    setTimeout(() => { view(u).catch(e => say(explain(e), true)); }, 0);      // the library asks not to call it from inside this function
+  });
+}
+</script>
+</body>
+</html>
