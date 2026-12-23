@@ -1,4 +1,4 @@
--- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks, weekly competition, gallery sizes).
+-- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks, weekly competition, gallery sizes, talks).
 -- In Supabase: SQL Editor > New query > paste this whole file > Run. It is safe to run again after an update.
 -- Create your own account on my.html before you run it: the first account becomes the gallery owner. The result at the end shows who that is.
 
@@ -839,6 +839,155 @@ begin
 end $$;
 revoke execute on function public.gallery_plans(), public.set_plans(json) from public, anon, authenticated;
 grant execute on function public.gallery_plans(), public.set_plans(json) to authenticated;
+
+-- ======== Talks (gallery.html, my.html). A gallery's maker plans a talk, and visitors hear the speaker live. ========
+-- The sound goes straight from the speaker's browser to each listener and is never stored. The database only keeps the plan, and
+-- passes on the two short connection notes with which the browsers of a speaker and a listener find each other.
+create table if not exists public.talks (
+  id uuid primary key default gen_random_uuid(),
+  exhibition_id uuid not null references public.exhibitions (id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 120),
+  speaker text not null check (char_length(speaker) between 1 and 60),
+  speaker_email text check (speaker_email = lower(speaker_email) and speaker_email ~ '^[^@[:space:]]+@[^@[:space:]]+$' and char_length(speaker_email) <= 254),   -- this account may speak too, besides the gallery's maker
+  about text not null default '' check (char_length(about) <= 600),
+  starts_at timestamptz not null,
+  minutes int not null default 45 check (minutes between 5 and 240),
+  run uuid,                                                   -- the browser tab that is speaking
+  live_by uuid references auth.users (id) on delete set null,
+  live_seen timestamptz,                                      -- when that tab last said it is still there
+  ended_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists talks_exhibition on public.talks (exhibition_id, starts_at);
+create index if not exists talks_starts on public.talks (starts_at);
+-- A listener's note waits here for a few seconds until the speaker's browser answers. Both notes contain internet addresses, so they are erased right away.
+create table if not exists public.talk_knocks (
+  id uuid primary key default gen_random_uuid(),
+  talk_id uuid not null references public.talks (id) on delete cascade,
+  run uuid not null,
+  network text,
+  offer text not null check (char_length(offer) <= 12000),
+  answer text check (char_length(answer) <= 12000),
+  created_at timestamptz not null default now()
+);
+create index if not exists talk_knocks_run on public.talk_knocks (run, created_at);
+alter table public.talks enable row level security;                  -- no rules for these two: only the functions below can read or change them
+alter table public.talk_knocks enable row level security;
+revoke all on public.talks, public.talk_knocks from anon, authenticated;
+
+create or replace function public.talk_is_live(t public.talks) returns boolean language sql stable set search_path = '' as $$
+  select coalesce(t.run is not null and t.live_seen > now() - interval '75 seconds', false)
+$$;
+create or replace function public.may_speak(t public.talks) returns boolean language sql stable security definer set search_path = '' as $$
+  select public.can_see_gallery(t.exhibition_id) and (public.owns_exhibition(t.exhibition_id::text)
+    or exists (select 1 from auth.users u where u.id = auth.uid() and u.email_confirmed_at is not null and lower(u.email) = t.speaker_email))
+$$;
+-- The talks of a gallery that are still to come or going on. The speaker's email address is only in it for the gallery's maker.
+create or replace function public.gallery_talks(p_id uuid) returns json language sql stable security definer set search_path = '' as $$
+  select case when public.can_see_gallery(p_id) or o.yes then json_build_object('now', now(), 'talks', (
+    select coalesce(json_agg(json_build_object('id', t.id, 'title', t.title, 'speaker', t.speaker, 'about', t.about, 'starts_at', t.starts_at, 'minutes', t.minutes,
+      'live', public.talk_is_live(t), 'may_speak', public.may_speak(t), 'speaker_email', case when o.yes then t.speaker_email end) order by t.starts_at, t.id), '[]')
+    from public.talks t where t.exhibition_id = p_id and (public.talk_is_live(t) or t.starts_at + make_interval(mins => t.minutes) > now() - interval '30 minutes' and (t.ended_at is null or public.may_speak(t))))) end
+  from (select public.owns_exhibition(p_id::text) as yes) o
+$$;
+-- The next talks in public galleries, for the home screen
+create or replace function public.next_talks() returns json language sql stable security definer set search_path = '' as $$
+  select coalesce(json_agg(json_build_object('title', x.title, 'speaker', x.speaker, 'starts_at', x.starts_at, 'live', x.live, 'gallery', x.gallery, 'slug', x.slug) order by x.live desc, x.starts_at), '[]') from (
+    select t.title, t.speaker, t.starts_at, public.talk_is_live(t) as live, p.title as gallery, p.slug from public.talks t join public.publications p on p.exhibition_id = t.exhibition_id
+    where not p.private and t.starts_at between now() - interval '7 hours' and now() + interval '14 days'
+      and (public.talk_is_live(t) or t.ended_at is null and t.starts_at > now() - interval '15 minutes') and public.can_see_gallery(t.exhibition_id)
+    order by 4 desc, t.starts_at limit 3) x
+$$;
+
+-- ---- Planning ----
+create or replace function public.save_talk(p_exhibition uuid, p_talk uuid, p_title text, p_speaker text, p_starts timestamptz, p_minutes int, p_about text default '', p_email text default null) returns json language plpgsql security definer set search_path = '' as $$
+declare mail text := nullif(lower(trim(p_email)), '');
+begin
+  if not public.owns_exhibition(p_exhibition::text) then raise exception 'This exhibition was not found in your account.'; end if;
+  if coalesce(trim(p_title), '') = '' or coalesce(trim(p_speaker), '') = '' or p_starts is null then raise exception 'Fill in a title, a speaker and a time.'; end if;
+  if p_starts < now() - interval '1 hour' or p_starts > now() + interval '1 year' then raise exception 'Choose a time in the coming year.'; end if;
+  if mail is not null and mail !~ '^[^@[:space:]]+@[^@[:space:]]+$' then raise exception 'The email address of the speaker is not complete.'; end if;
+  if mail is not null and exists (select 1 from public.publications p where p.exhibition_id = p_exhibition and p.private) and not exists (select 1 from public.guests g where g.exhibition_id = p_exhibition and g.email = mail)
+    and not exists (select 1 from auth.users u where u.id = auth.uid() and lower(u.email) = mail) then raise exception 'This gallery is private. Invite the speaker''s email address under "Publish settings" first.'; end if;
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text));
+  if p_talk is null then
+    if (select count(*) from public.talks t where t.exhibition_id = p_exhibition and t.starts_at > now()) >= 20 then raise exception 'A gallery can have 20 planned talks. Delete one first.'; end if;
+    insert into public.talks (exhibition_id, title, speaker, speaker_email, about, starts_at, minutes) values (p_exhibition, trim(p_title), trim(p_speaker), mail, coalesce(trim(p_about), ''), p_starts, p_minutes);
+  else
+    update public.talks t set title = trim(p_title), speaker = trim(p_speaker), speaker_email = mail, about = coalesce(trim(p_about), ''), starts_at = p_starts, minutes = p_minutes,
+      ended_at = case when t.starts_at = p_starts then t.ended_at end where t.id = p_talk and t.exhibition_id = p_exhibition;
+    if not found then raise exception 'This talk does not exist any more.'; end if;
+  end if;
+  return 'true';
+end $$;
+create or replace function public.remove_talk(p_talk uuid) returns json language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.talks t where t.id = p_talk and public.owns_exhibition(t.exhibition_id::text);
+  return to_json(found);
+end $$;
+
+-- ---- Speaking. The answer of start_talk is a secret that only the speaking tab knows. ----
+create or replace function public.start_talk(p_talk uuid) returns uuid language plpgsql security definer set search_path = '' as $$
+declare t public.talks; fresh uuid := gen_random_uuid();
+begin
+  select * into t from public.talks x where x.id = p_talk;
+  if t.id is null or not public.may_speak(t) then raise exception 'You cannot speak at this talk.'; end if;
+  perform pg_advisory_xact_lock(hashtext(t.exhibition_id::text));       -- one speaker at a time in a gallery
+  if t.starts_at > now() + interval '30 minutes' then raise exception 'You can start this talk from half an hour before its time.'; end if;
+  if t.starts_at + make_interval(mins => t.minutes) < now() - interval '30 minutes' then raise exception 'The time of this talk is over. Plan a new one.'; end if;
+  if exists (select 1 from public.talks x where x.exhibition_id = t.exhibition_id and public.talk_is_live(x) and x.live_by is distinct from auth.uid()) then raise exception 'Someone else is speaking in this gallery right now.'; end if;
+  update public.talks x set run = null, live_seen = null where x.exhibition_id = t.exhibition_id and x.run is not null;
+  delete from public.talk_knocks k where k.talk_id = p_talk or k.created_at < now() - interval '1 minute';
+  update public.talks x set run = fresh, live_by = auth.uid(), live_seen = now(), ended_at = null where x.id = p_talk;
+  return fresh;
+end $$;
+-- The speaking tab asks every few seconds who wants to listen. Nothing comes back when the talk was ended, deleted, or taken over by another tab.
+create or replace function public.talk_door(p_run uuid) returns json language plpgsql security definer set search_path = '' as $$
+declare t public.talks;
+begin
+  select * into t from public.talks x where x.run = p_run and x.live_by = auth.uid();
+  if t.id is null or not public.may_speak(t) or t.starts_at + make_interval(mins => t.minutes) < now() - interval '2 hours' then return null; end if;
+  if t.live_seen < now() - interval '15 seconds' then
+    update public.talks x set live_seen = now() where x.id = t.id;
+    delete from public.talk_knocks k where k.created_at < now() - interval '1 minute';
+  end if;
+  return (select coalesce(json_agg(json_build_object('id', k.id, 'offer', k.offer) order by k.created_at), '[]')
+    from (select * from public.talk_knocks n where n.run = p_run and n.answer is null and n.created_at > now() - interval '30 seconds' order by n.created_at limit 12) k);
+end $$;
+create or replace function public.answer_knock(p_run uuid, p_knock uuid, p_answer text) returns json language plpgsql security definer set search_path = '' as $$
+begin
+  update public.talk_knocks k set answer = p_answer, offer = '' where k.id = p_knock and k.run = p_run and exists (select 1 from public.talks t where t.run = p_run and t.live_by = auth.uid());
+  return to_json(found);
+end $$;
+create or replace function public.end_talk(p_run uuid) returns json language plpgsql security definer set search_path = '' as $$
+begin
+  update public.talks t set run = null, live_seen = null, ended_at = now() where t.run = p_run and t.live_by = auth.uid();
+  if found then delete from public.talk_knocks k where k.run = p_run; return 'true'; end if;
+  return 'false';
+end $$;
+
+-- ---- Listening ----
+create or replace function public.knock(p_talk uuid, p_offer text) returns uuid language plpgsql security definer set search_path = '' as $$
+declare t public.talks; net text; made uuid;
+begin
+  select * into t from public.talks x where x.id = p_talk;
+  if t.id is null or not public.talk_is_live(t) or not public.can_see_gallery(t.exhibition_id) then raise exception 'This talk is not on right now.'; end if;
+  if coalesce(p_offer, '') = '' or char_length(p_offer) > 12000 then raise exception 'This browser could not connect.'; end if;
+  net := public.competition_network(t.run);
+  if (select count(*) from public.talk_knocks k where k.run = t.run and k.answer is null and k.created_at > now() - interval '30 seconds') >= 80
+    or (net is not null and (select count(*) from public.talk_knocks k where k.run = t.run and k.network = net and k.created_at > now() - interval '30 seconds') >= 12) then raise exception 'Many people are joining at the moment. Try again in half a minute.'; end if;
+  insert into public.talk_knocks (talk_id, run, network, offer) values (p_talk, t.run, net, p_offer) returning id into made;
+  return made;
+end $$;
+-- The answer is handed out once and then erased
+create or replace function public.knock_answer(p_knock uuid) returns text language sql security definer set search_path = '' as $$
+  delete from public.talk_knocks k where k.id = p_knock and k.answer is not null returning k.answer
+$$;
+
+revoke execute on function public.talk_is_live(public.talks), public.may_speak(public.talks), public.gallery_talks(uuid), public.next_talks(), public.save_talk(uuid, uuid, text, text, timestamptz, int, text, text), public.remove_talk(uuid),
+  public.start_talk(uuid), public.talk_door(uuid), public.answer_knock(uuid, uuid, text), public.end_talk(uuid), public.knock(uuid, text), public.knock_answer(uuid) from public, anon, authenticated;
+grant execute on function public.gallery_talks(uuid), public.next_talks(), public.knock(uuid, text), public.knock_answer(uuid) to anon, authenticated;
+grant execute on function public.save_talk(uuid, uuid, text, text, timestamptz, int, text, text), public.remove_talk(uuid), public.start_talk(uuid), public.talk_door(uuid), public.answer_knock(uuid, uuid, text), public.end_talk(uuid) to authenticated;
 
 -- The result you see after pressing Run. Empty means: create your account on my.html first, then run this file again.
 select u.email as gallery_owner from public.publishers p join auth.users u on u.id = p.user_id where p.is_owner;

@@ -44,6 +44,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
   <h1 id="exTitle">Online Gallery</h1>
   <p class="sub" id="exSub"></p>
   <div id="exIntro"></div>
+  <div id="talks"></div>
   <p id="mode"></p>
   <p><a href="index.html">All galleries</a></p>
   <ul class="rooms" id="toc"></ul>
@@ -53,11 +54,11 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
 <div id="list"></div>
 <div class="in" id="guestbook" style="display:none"></div>
 
-<script src="support.js?v=8"></script>
-<script src="config.js?v=8"></script>
-<script src="cloud.js?v=8"></script>
-<script src="winners.js?v=8"></script>
-<script src="guestbook.js?v=8"></script>
+<script src="support.js?v=9"></script>
+<script src="config.js?v=9"></script>
+<script src="cloud.js?v=9"></script>
+<script src="winners.js?v=9"></script>
+<script src="guestbook.js?v=9"></script>
 <script>
 (function () {
   'use strict';
@@ -98,6 +99,12 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
           if (login) { var l = add(add($('msg').parentNode, 'p'), 'a', '', 'Log in'); l.href = 'my.html'; l.onclick = function () { try { localStorage.setItem('gallery-next', 'lite.html?show=' + slug); } catch (e2) {} }; }
           $('mode').style.display = 'none'; $('msg').innerHTML = ''; $('msg').appendChild(document.createTextNode(message)); return; }
         files = f; WINNERS.add(e, slug, files, function () { show(e); });
+        CLOUD.ask('gallery_talks', {p_id: CLOUD.showing}, function (err, d) {      // an error means that the database does not have talks yet
+          for (var i = 0; !err && d && i < d.talks.length && i < 3; i++) {
+            var t = d.talks[i], p = add($('talks'), 'p'); add(p, 'b', '', t.live ? 'A talk is on now: ' + t.title : 'Talk on ' + CLOUD.when(t.starts_at) + ': ' + t.title);
+            p.appendChild(document.createTextNode(', with ' + t.speaker + '. You can listen in the 3D gallery.'));
+          }
+        });
         GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'lite.html?show=' + slug, ready: function () { $('guestbook').style.display = ''; }});
       });
       return;

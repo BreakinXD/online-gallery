@@ -28,7 +28,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `account.js` or `account.css`: raise the number in `?v=8` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `account.js` or `account.css`: raise the number in `?v=9` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 

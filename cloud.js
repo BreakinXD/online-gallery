@@ -89,6 +89,8 @@ var CLOUD = (function () {
     comments: function (id, before, done) { token(function (t) { post('/rest/v1/rpc/list_comments', {p_id: id, p_before: before || null}, t, done); }); },
     addComment: function (id, name, text, done) { token(function (t) { post('/rest/v1/rpc/add_comment', {p_id: id, p_name: name, p_body: text}, t, done); }); },
     removeComment: function (id, done) { token(function (t) { post('/rest/v1/rpc/remove_comment', {p_id: id}, t, done); }); },
+    // Talks. done(error, answer), like the guestbook. Every function of the database that has to do with talks can be asked this way
+    ask: function (name, body, done) { token(function (t) { post('/rest/v1/rpc/' + name, body, t, done); }); },
     // done({id of the gallery: address of its picture})
     covers: function (cards, done) {
       var names = [], i, secret = false;

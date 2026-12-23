@@ -67,6 +67,8 @@ button{font:inherit;font-weight:600;padding:10px 22px;border:0;border-radius:22p
   <div id="main"></div>
   <a class="week" id="week" href="compete.html" style="display:none"><b>Weekly competition</b> <span id="weekText"></span></a>
 
+  <div id="talks"></div>
+
   <div id="private" style="display:none">
     <h2>Private galleries</h2>
     <div class="row" id="privateList"></div>
@@ -81,8 +83,8 @@ button{font:inherit;font-weight:600;padding:10px 22px;border:0;border-radius:22p
   <p class="note foot">Online Gallery is a place to walk through art exhibitions and make your own. <a href="privacy.html">Privacy</a></p>
 </div>
 
-<script src="config.js?v=8"></script>
-<script src="cloud.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="cloud.js?v=9"></script>
 <script>
 (function () {
   'use strict';
@@ -187,6 +189,13 @@ button{font:inherit;font-weight:600;padding:10px 22px;border:0;border-radius:22p
     var t = c.vote_until && c.works ? 'Vote on ' + many(c.works, 'work') + ' until ' + CLOUD.when(c.vote_until) + '. The winners hang in the main gallery.'
       : c.enter_until ? 'Enter your painting until ' + CLOUD.when(c.enter_until) + '. The winners hang in the main gallery.' : c.has_results ? 'See the winners.' : '';
     if (t) { $('weekText').innerHTML = ''; $('weekText').appendChild(document.createTextNode(t)); show('week', true); }
+  });
+  if (CLOUD.on) CLOUD.ask('next_talks', {}, function (err, list) {      // an error means that the database does not have talks yet
+    for (var i = 0; !err && list && i < list.length; i++) {
+      var t = list[i], a = add($('talks'), 'a', 'week'); a.href = 'gallery.html?show=' + encodeURIComponent(t.slug);
+      add(a, 'b', '', t.live ? 'A talk is on now' : 'Talk on ' + CLOUD.when(t.starts_at));
+      add(a, 'span', '', ' "' + t.title + '" with ' + t.speaker + ', in ' + t.gallery + '.');
+    }
   });
   if (CLOUD.on) load(); else { ownExhibition(); $('msg').innerHTML = 'Accounts are not connected on this site yet.'; }
   if (window.addEventListener) { addEventListener('scroll', look, false); addEventListener('resize', look, false); }

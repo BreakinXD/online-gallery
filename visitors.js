@@ -151,7 +151,7 @@ const VISITORS = (function () {
     let myId = '', keys = null, myKey = '', code = o.code || '', alone = false, place = '', lastSeq = 0, mine = budget(4, 0.35), myLast = {}, heard, lines, tellChat, queue = Promise.resolve();
     const now = () => performance.now();
     let room, seen, direct, knows, gone, since, group = 0, send, pass, lastKey = '', lastAt = 0, labels = '';
-    const api = {name: o.name, look: safeLook(o.look), label: o.name, get group() { return group; }, get code() { return code; }, get ready() { return !!room; }, list: () => list};
+    const api = {name: o.name, look: safeLook(o.look), label: o.name, get id() { return myId; }, get group() { return group; }, get code() { return code; }, get ready() { return !!room; }, list: () => list};
     let list = [];                               // who is shown: {id, label, look, x, z, y}
     const num = v => typeof v === 'number' && isFinite(v);
     const age = t => Math.max(0, Math.round((now() - t) / 100) / 10);

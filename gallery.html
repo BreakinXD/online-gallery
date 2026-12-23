@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js?v=8"></script>
+<script src="support.js?v=9"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -119,6 +119,7 @@ canvas{display:block;touch-action:none}
 <button id="chatBtn" title="Chat with the other visitors (T)" hidden>Chat</button>
 <div id="chatNew" aria-hidden="true"></div>
 <div id="topbar" hidden></div>
+<div id="talk" role="region" aria-label="Talk" hidden></div>
 <div id="toast" hidden></div>
 <canvas id="map" aria-label="Floor plan"></canvas>
 <div id="pad"><button data-k="KeyW" aria-label="Walk forward">▲</button><button data-k="KeyS" aria-label="Walk back">▼</button></div>
@@ -127,10 +128,11 @@ canvas{display:block;touch-action:none}
   <h1 id="exTitle">Online Gallery</h1>
   <p class="sub" id="exSub"></p>
   <div id="exIntro"></div>
+  <div id="talksList" hidden></div>
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery, O shows who is here, V hides or shows the other visitors, T opens the chat</li>
+    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery, O shows who is here, V hides or shows the other visitors, T opens the chat, L listens to a talk</li>
     <li>The blue dotted line on the map is a suggested path</li>
   </ul>
   <div id="who">
@@ -187,11 +189,12 @@ canvas{display:block;touch-action:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="config.js?v=8"></script>
-<script src="cloud.js?v=8"></script>
-<script src="winners.js?v=8"></script>
-<script src="guestbook.js?v=8"></script>
-<script src="visitors.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="cloud.js?v=9"></script>
+<script src="winners.js?v=9"></script>
+<script src="guestbook.js?v=9"></script>
+<script src="visitors.js?v=9"></script>
+<script src="talks.js?v=9"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -589,7 +592,7 @@ ROOMS.forEach(room => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') { closeBook(); closePeople(); closeChat(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openChat(); } });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') { closeBook(); closePeople(); closeChat(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openChat(); } if (e.code === 'KeyL' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && talk && $('start').hidden) { e.preventDefault(); talk.key(); } });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -634,7 +637,7 @@ $('gbClose').addEventListener('click', closeBook);
 $('book').addEventListener('keydown', e => { if (e.code === 'Escape') closeBook(); e.stopPropagation(); });        // typing must not walk around or switch the music
 if (SHOW && CLOUD.showing) GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'gallery.html?show=' + SHOW + location.hash, ready: () => { $('gbBtn').hidden = false; },
   counted: n => { $('gbBtn').textContent = 'Guestbook' + (n ? ' (' + n + ')' : ''); }});
-$('go').addEventListener('click', () => { if (!nameOk()) return; $('start').hidden = true; startAudio(); startNet(); lockMouse(); });
+$('go').addEventListener('click', () => { if (!nameOk()) return; $('start').hidden = true; startAudio(); startNet(); lockMouse(); if (talk) talk.entered(); });
 
 document.querySelectorAll('#pad button').forEach(b => {
   const k = b.dataset.k;
@@ -724,7 +727,7 @@ function wallBetween(x0, z0, x1, z1) {         // does a wall stand between a sp
   });
 }
 const RANGE = 14;                              // metres the sound carries (a room can set its own range)
-let AC = null, master = null, musicOn = true;
+let AC = null, master = null, musicOn = true, quiet = 1;       // quiet: the music goes down while someone gives a talk
 const speakers = [];
 const CHORDS = [[220, 277.18, 329.63], [196, 233.08, 293.66], [261.63, 329.63, 392], [174.61, 220, 261.63]];
 
@@ -774,7 +777,7 @@ function startAudio() {                        // must run after a click, so it 
   $('mute').hidden = false;
 }
 function setMusic(on) {
-  musicOn = on; master.gain.setTargetAtTime(on ? 0.8 : 0, AC.currentTime, 0.05);
+  musicOn = on; master.gain.setTargetAtTime(on ? 0.8 * quiet : 0, AC.currentTime, 0.05);
   $('mute').textContent = on ? 'Music on' : 'Music off';
 }
 $('mute').addEventListener('click', () => setMusic(!musicOn));
@@ -799,7 +802,7 @@ function videoUpdate() {                       // video screens play (and make s
     const d = Math.hypot(o.x - p.x, o.z - p.z), v = o.v;
     if (d < VR) {
       if (v.paused) v.play().catch(() => {});
-      if (o.a.sound) { v.muted = !musicOn; v.volume = Math.pow(Math.max(0, 1 - d / VR), 1.6); }
+      if (o.a.sound) { v.muted = !musicOn || quiet < 1; v.volume = Math.pow(Math.max(0, 1 - d / VR), 1.6); }
     } else if (!v.paused) v.pause();
   });
 }
@@ -948,11 +951,26 @@ $('chatForm').onsubmit = async e => {
   box.value = ''; const bad = await meeting.say(text).catch(() => 'This message could not be sent.');
   if (bad) { $('chatBad').textContent = bad; if (!box.value) box.value = text; } else $('chatLog').scrollTop = 1e6;
 };
+
+// ---- Talks: only in exhibitions that were published online (talks.js) ----
+let talk = null, speaker = null;                 // speaker: where the person who gives the talk stands. Everyone who listens sees them, whichever group they are in
+if (SHOW && CLOUD.showing) talk = TALKS.visit({id: CLOUD.showing, page: 'gallery.html?show=' + SHOW + location.hash, inside: () => $('start').hidden, toast, free: () => { if (document.exitPointerLock) document.exitPointerLock(); },
+  name: () => meeting ? meeting.label : $('myName').value, me: () => ({i: meeting ? meeting.id : '', l: myLook, x: +cam.position.x.toFixed(2), z: +cam.position.z.toFixed(2), y: +yaw.toFixed(2)}),
+  quiet: q => { quiet = q; if (master) setMusic(musicOn); },
+  figure: f => { const was = speaker; speaker = f; if (!was !== !f) drawOthers(); else if (f && figures.speaker) figures.speaker.v = Object.assign({}, f, {id: 'speaker'}); },
+  go: (x, z) => {                                 // next to the speaker, looking at them
+    for (let i = 0; i < 24; i++) {
+      const a = i * 2.4, r = 1.8 + i * 0.06, nx = x + Math.sin(a) * r, nz = z + Math.cos(a) * r;
+      if (ROOMS.some(q => Math.abs(nx - q.x) < q.w / 2 && Math.abs(nz - q.z) < q.d / 2) && !blocked(nx, nz) && !wallBetween(x, z, nx, nz)) { cam.position.x = nx; cam.position.z = nz; yaw = Math.atan2(nx - x, nz - z); pitch = 0; return; }
+    }
+    toast('There is no free place next to the speaker.');
+  }});
 function removeFigure(id) { const f = figures[id]; scene.remove(f.root); VISITORS.discard(f.body); VISITORS.discard(f.tag); delete figures[id]; }
 function drawOthers() {                         // draws the nearest visitors, as many as the quality setting allows
-  if (!meeting) return;
+  if (!meeting && !speaker && !figures.speaker) return;
   const p = cam.position, far = v => Math.hypot(v.x - p.x, v.z - p.z);
-  const show = hideAll ? [] : meeting.list().filter(v => !hiddenOnes.has(v.id)).sort((a, b) => far(a) - far(b)).slice(0, MAXPEERS);
+  const show = hideAll || !meeting ? [] : meeting.list().filter(v => !hiddenOnes.has(v.id) && !(speaker && v.id === speaker.id)).sort((a, b) => far(a) - far(b)).slice(0, MAXPEERS);
+  if (speaker && !hideAll) show.push(Object.assign({}, speaker, {id: 'speaker'}));
   Object.keys(figures).forEach(id => { if (!show.some(v => v.id === id)) removeFigure(id); });
   show.forEach(v => {
     let f = figures[v.id];
@@ -964,7 +982,7 @@ function drawOthers() {                         // draws the nearest visitors, a
 }
 let drawnAt = 0;
 function animateOthers(dt) {
-  if (!meeting) return;
+  if (!meeting && !speaker) return;
   if (performance.now() - drawnAt > 500) { drawnAt = performance.now(); drawOthers(); }
   Object.values(figures).forEach(f => {
     const k = Math.min(1, dt * (f.v.via === 'relay' ? 3 : 8));      // visitors we only hear about through others move in fewer, longer steps
