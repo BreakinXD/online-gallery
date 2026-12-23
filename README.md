@@ -135,6 +135,16 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - Removing an approval also takes that person's published exhibitions offline. Their drafts stay.
 - To let everyone publish without approval, set `anyone_can_publish` to `true` in the `limits` table in Supabase.
 
+**Gallery sizes**
+
+- An approved person gets a size, which limits what they can publish: Small, Medium, Large or Premium. People see what each size allows on `my.html` and ask for one there.
+- As the gallery owner you pick the size and, if you like, its last day under **People** on `my.html`. After that day their galleries go offline by themselves and their drafts stay. Give them a new last day to bring the galleries back.
+- **No limits** approves someone without a size. Everyone approved before sizes existed has this, so their galleries keep working. Your own account never has limits.
+- The limits are checked when someone publishes. Galleries that are already online stay as they are, also when you pick a smaller size or lower the numbers.
+- Change the numbers and prices under **Gallery sizes** on `my.html`. There are no payments yet: the prices are a note that only you can see.
+- For an exhibition people pay to enter, there is no ticket sale yet. Until then you can make it private, take the money your own way, and invite each guest by email address.
+- For later: a payment service switches a size on by filling in `approved`, `plan` and `plan_until` in the `publishers` table, with Supabase's secret key on a server, never on these pages.
+
 **Works from artists**
 
 1. On `my.html`, press **Invite artists** at an exhibition and send the link to your artists.
@@ -168,7 +178,7 @@ With a Supabase project connected, exhibitions can live in an account instead of
 
 **Good to know**
 
-- Each account can have 5 exhibitions, 50 works and about 100 MB of files, and one file can be 25 MB. The first three are in the `limits` table in Supabase.
+- Each account can have 5 exhibitions, 50 works and about 100 MB of files, and one file can be 25 MB. The first three are in the `limits` table in Supabase. A gallery size can come with more exhibitions and space.
 - Someone who opened an exhibition can still open its files for up to a day after it closes, because file addresses last that long.
 - The free Supabase plan pauses after a week without activity, allows 5 GB of downloads a month, and makes no backups.
 
