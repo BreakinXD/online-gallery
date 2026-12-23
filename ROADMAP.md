@@ -29,6 +29,7 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 - [x] D1. Sign up and log in
 - [x] D2. Private workspace: your exhibitions are saved online, as drafts
 - [x] D3. Publish: one public link per exhibition, with opening and closing dates
+- [x] D4. Home screen: the main gallery, a feed of published galleries, and private galleries for invited people
 
 ## Phase E: artists, competition, rentals
 - [x] E1. Artists upload their own work

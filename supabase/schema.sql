@@ -1,4 +1,4 @@
--- Database setup for the online gallery (accounts, private drafts, publishing, works from artists).
+-- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists).
 -- In Supabase: SQL Editor > New query > paste this whole file > Run. It is safe to run again after an update.
 -- Create your own account on my.html before you run it: the first account becomes the gallery owner. The result at the end shows who that is.
 
@@ -49,6 +49,23 @@ create table if not exists public.publications (
   closes_at timestamptz,                                      -- empty: no end
   published_at timestamptz not null default now(),
   check (closes_at is null or closes_at > coalesce(opens_at, '-infinity'))
+);
+-- What a gallery's card on the home screen shows, and who may see it. A picture for the card is stored next to the exhibition's files.
+alter table public.publications add column if not exists private boolean not null default false;          -- true: only the owner and the guests below
+alter table public.publications add column if not exists is_main boolean not null default false;          -- the large one at the top of the home screen
+alter table public.publications add column if not exists host text not null default '' check (char_length(host) <= 60);
+alter table public.publications add column if not exists cover text check (cover ~ '^[0-9a-f]{40}\.jpg$');
+alter table public.publications add column if not exists works int not null default 0;
+alter table public.publications add column if not exists rooms int not null default 0;
+create unique index if not exists publications_one_main on public.publications (is_main) where is_main;
+update public.publications set rooms = json_array_length(data -> 'rooms'), works = case when json_typeof(data -> 'art') = 'array' then json_array_length(data -> 'art') else 0 end
+  where rooms = 0 and json_typeof(data -> 'rooms') = 'array';       -- exhibitions published before the home screen existed
+
+-- ---- People invited to a private gallery. They see it on the home screen when they log in with this email address. ----
+create table if not exists public.guests (
+  exhibition_id uuid not null references public.exhibitions (id) on delete cascade,
+  email text not null check (email = lower(email) and email ~ '^[^@[:space:]]+@[^@[:space:]]+$' and char_length(email) <= 254),
+  primary key (exhibition_id, email)
 );
 
 -- ---- Works that artists upload. An artist sees only their own, an exhibition's owner also sees what was sent to them. ----
@@ -113,11 +130,15 @@ $$;
 create or replace function public.may_publish(p_user uuid) returns boolean language sql stable security definer set search_path = '' as $$
   select (select anyone_can_publish from public.limits) or exists (select 1 from public.publishers p where p.user_id = p_user and p.approved)
 $$;
+create or replace function public.may_visit(p_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.publications p where p.exhibition_id = p_id and not p.private) or public.owns_exhibition(p_id::text)
+    or exists (select 1 from public.guests g join auth.users u on lower(u.email) = g.email where g.exhibition_id = p_id and u.id = auth.uid() and u.email_confirmed_at is not null)
+$$;
 create or replace function public.file_is_on_show(p_name text) returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.publications p join public.exhibitions e on e.id = p.exhibition_id
-    where p.exhibition_id::text = split_part(p_name, '/', 1) and public.may_publish(e.owner) and public.is_open(p.opens_at, p.closes_at)
-      and exists (select 1 from jsonb_each_text(p.files) f where f.value = split_part(p_name, '/', 2)))
+    where p.exhibition_id::text = split_part(p_name, '/', 1) and public.may_publish(e.owner) and public.is_open(p.opens_at, p.closes_at) and public.may_visit(p.exhibition_id)
+      and (p.cover = split_part(p_name, '/', 2) or exists (select 1 from jsonb_each_text(p.files) f where f.value = split_part(p_name, '/', 2))))
 $$;
 
 create or replace function public.can_add_work() returns boolean language sql stable security definer set search_path = '' as $$
@@ -142,11 +163,13 @@ alter table public.publishers enable row level security;              -- no rule
 alter table public.works enable row level security;
 alter table public.invitations enable row level security;
 alter table public.submissions enable row level security;
-revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.works, public.invitations, public.submissions from anon, authenticated;
+alter table public.guests enable row level security;
+revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.works, public.invitations, public.submissions, public.guests from anon, authenticated;
 grant select on public.limits to authenticated;
 grant select, delete on public.exhibitions to authenticated;
 grant insert (title, data, files), update (title, data, files) on public.exhibitions to authenticated;
 grant select, delete on public.publications to authenticated;         -- publishing itself goes through publish_exhibition below
+grant select on public.guests to authenticated;                       -- the list is changed by publish_exhibition below
 grant select, delete on public.works to authenticated;
 grant insert (type, file, title, artist, year, medium, about, price, contact, height, has_rights), update (title, artist, year, medium, about, price, contact, height) on public.works to authenticated;
 grant select, delete on public.invitations to authenticated;
@@ -168,6 +191,9 @@ drop policy if exists "publications: read own" on public.publications;
 create policy "publications: read own" on public.publications for select to authenticated using (public.owns_exhibition(exhibition_id::text));
 drop policy if exists "publications: take down own" on public.publications;
 create policy "publications: take down own" on public.publications for delete to authenticated using (public.owns_exhibition(exhibition_id::text));
+
+drop policy if exists "guests: read own list" on public.guests;
+create policy "guests: read own list" on public.guests for select to authenticated using (public.owns_exhibition(exhibition_id::text));
 
 drop policy if exists "works: read own or sent to me" on public.works;
 create policy "works: read own or sent to me" on public.works for select to authenticated using (owner = (select auth.uid()) or public.work_sent_to_me(id));
@@ -224,8 +250,10 @@ begin
   insert into public.submissions (work_id, exhibition_id, exhibition_title) values (p_work, e.id, e.title) on conflict do nothing;
 end $$;
 
--- ---- Publish, or change the link and dates. p_content = true also copies the latest draft. ----
-create or replace function public.publish_exhibition(p_id uuid, p_slug text, p_opens timestamptz default null, p_closes timestamptz default null, p_content boolean default true)
+-- ---- Publish, or change the settings. p_content = true also copies the latest draft. The last four keep what they were when they are left out. ----
+drop function if exists public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean);      -- the version before the home screen
+create or replace function public.publish_exhibition(p_id uuid, p_slug text, p_opens timestamptz default null, p_closes timestamptz default null, p_content boolean default true,
+  p_private boolean default null, p_host text default null, p_cover text default null, p_guests text[] default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare e public.exhibitions;
 begin
@@ -236,32 +264,72 @@ begin
     if json_typeof(e.data -> 'rooms') is distinct from 'array' or json_array_length(e.data -> 'rooms') = 0 then
       raise exception 'Open this exhibition in the editor and save it online before you publish it.';
     end if;
-    insert into public.publications as p (exhibition_id, slug, title, data, files, opens_at, closes_at)
-    values (e.id, p_slug, e.title, e.data, e.files, p_opens, p_closes)
+    insert into public.publications as p (exhibition_id, slug, title, data, files, opens_at, closes_at, private, rooms, works)
+    values (e.id, p_slug, e.title, e.data, e.files, p_opens, p_closes, coalesce(p_private, false), json_array_length(e.data -> 'rooms'),
+      case when json_typeof(e.data -> 'art') = 'array' then json_array_length(e.data -> 'art') else 0 end)
     on conflict (exhibition_id) do update set slug = excluded.slug, title = excluded.title, data = excluded.data, files = excluded.files,
-      opens_at = excluded.opens_at, closes_at = excluded.closes_at, published_at = now();
-  else
-    update public.publications p set slug = p_slug, opens_at = p_opens, closes_at = p_closes where p.exhibition_id = p_id;
+      opens_at = excluded.opens_at, closes_at = excluded.closes_at, published_at = now(), rooms = excluded.rooms, works = excluded.works;
+  end if;
+  update public.publications p set slug = p_slug, opens_at = p_opens, closes_at = p_closes, private = coalesce(p_private, p.private), host = coalesce(trim(p_host), p.host),
+    cover = coalesce(p_cover, p.cover), is_main = p.is_main and not coalesce(p_private, p.private) where p.exhibition_id = p_id;
+  if p_guests is not null then
+    if cardinality(p_guests) > 200 then raise exception 'A private gallery can have up to 200 guests.'; end if;
+    delete from public.guests g where g.exhibition_id = p_id;
+    insert into public.guests (exhibition_id, email) select distinct p_id, lower(trim(x)) from unnest(p_guests) x where trim(x) <> '';
   end if;
 end $$;
 
--- ---- The only thing visitors can ask for: one exhibition by its link. The content is left out unless it is open. ----
+-- ---- The home screen: the main gallery, all other public galleries (24 at a time), and the private ones you are invited to. ----
+create or replace function public.gallery_card(p public.publications) returns json language sql stable set search_path = '' as $$
+  select json_build_object('id', p.exhibition_id, 'slug', p.slug, 'title', p.title, 'subtitle', left(p.data -> 'exhibition' ->> 'subtitle', 200), 'host', p.host,
+    'cover', p.cover, 'works', p.works, 'rooms', p.rooms, 'opens_at', p.opens_at, 'closes_at', p.closes_at)
+$$;
+create or replace function public.list_galleries(p_offset int default 0) returns json language sql stable security definer set search_path = '' as $$
+  with open as (
+    select p.exhibition_id, p.is_main, p.published_at from public.publications p join public.exhibitions e on e.id = p.exhibition_id
+    where not p.private and public.is_open(p.opens_at, p.closes_at) and public.may_publish(e.owner)
+  ), page as (
+    select o.exhibition_id, row_number() over (order by o.published_at desc, o.exhibition_id) as n from open o where not o.is_main
+    order by n limit 25 offset greatest(p_offset, 0)
+  )
+  select json_build_object(
+    'main', (select public.gallery_card(p) from public.publications p join open o using (exhibition_id) where o.is_main),
+    'list', (select coalesce(json_agg(public.gallery_card(p) order by g.n), '[]') from page g join public.publications p using (exhibition_id) where g.n <= greatest(p_offset, 0) + 24),
+    'more', (select count(*) > 24 from page))
+$$;
+create or replace function public.list_private_galleries() returns json language sql stable security definer set search_path = '' as $$
+  select coalesce(json_agg(public.gallery_card(p) order by p.published_at desc), '[]') from public.publications p join public.exhibitions e on e.id = p.exhibition_id
+  where p.private and (p.closes_at is null or p.closes_at > now()) and public.may_publish(e.owner) and public.may_visit(p.exhibition_id)
+$$;
+create or replace function public.set_main_gallery(p_id uuid) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  update public.publications set is_main = false where is_main;
+  if p_id is null then return; end if;
+  update public.publications p set is_main = true where p.exhibition_id = p_id and not p.private and public.owns_exhibition(p_id::text);
+  if not found then raise exception 'Publish this exhibition for everyone first.'; end if;
+end $$;
+
+-- ---- One exhibition by its link. The content is left out unless it is open, and strangers learn nothing about a private one. ----
 create or replace function public.get_exhibition(p_slug text) returns json language sql stable security definer set search_path = '' as $$
-  select case when public.is_open(p.opens_at, p.closes_at)
+  select case when not public.may_visit(p.exhibition_id) then json_build_object('status', 'private')
+    when public.is_open(p.opens_at, p.closes_at)
     then json_build_object('status', 'open', 'title', p.title, 'closes_at', p.closes_at, 'id', p.exhibition_id, 'data', p.data, 'files', p.files)
     else json_build_object('status', case when p.closes_at <= now() then 'closed' else 'soon' end, 'title', p.title, 'opens_at', p.opens_at, 'closes_at', p.closes_at) end
   from public.publications p join public.exhibitions e on e.id = p.exhibition_id where p.slug = p_slug and public.may_publish(e.owner)
 $$;
 
 revoke execute on function public.set_updated_at(), public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(),
-  public.is_open(timestamptz, timestamptz), public.file_is_on_show(text), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean), public.get_exhibition(text),
+  public.is_open(timestamptz, timestamptz), public.file_is_on_show(text), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]), public.get_exhibition(text),
+  public.may_visit(uuid), public.gallery_card(public.publications), public.list_galleries(int), public.list_private_galleries(), public.set_main_gallery(uuid),
   public.may_publish(uuid), public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(),
   public.list_people(), public.set_publisher(uuid, boolean), public.get_invitation(uuid), public.send_work(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(),
   public.list_people(), public.set_publisher(uuid, boolean), public.send_work(uuid, uuid) to authenticated;
 grant execute on function public.get_invitation(uuid) to anon, authenticated;
-grant execute on function public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean) to authenticated;
-grant execute on function public.file_is_on_show(text), public.get_exhibition(text) to anon, authenticated;
+grant execute on function public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]),
+  public.list_private_galleries(), public.set_main_gallery(uuid) to authenticated;
+grant execute on function public.file_is_on_show(text), public.get_exhibition(text), public.list_galleries(int) to anon, authenticated;
 
 -- ---- Files: two private buckets. Names are "<exhibition id>/<fingerprint>.<type>" in "exhibitions" and "<artist id>/<fingerprint>.<type>" in "works". A stored file never changes. ----
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

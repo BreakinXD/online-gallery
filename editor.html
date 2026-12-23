@@ -737,7 +737,7 @@ async function weigh() {
     (tips.length ? '<p>What to improve:</p><ul>' + tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '<p>Nothing to improve.</p>');
 }
 $('weighBtn').onclick = () => { $('weighOut').textContent = 'Measuring...'; weigh().catch(err => { $('weighOut').textContent = 'Could not measure: ' + err.message; }); };
-$('walk').onclick = () => { touch(); window.open('index.html?preview=1' + draftId + '&room=' + encodeURIComponent((selRoom || data.rooms[0]).id), '_blank'); };
+$('walk').onclick = () => { touch(); window.open('gallery.html?preview=1' + draftId + '&room=' + encodeURIComponent((selRoom || data.rooms[0]).id), '_blank'); };
 
 // ---- Files and preview -----------------------------------------------------------------------------------------------------
 $('save').onclick = () => {
@@ -751,7 +751,7 @@ $('loadIn').onchange = e => {
   f.text().then(t => { data = normalize(JSON.parse(t)); selRoom = null; selWork = null; refresh(); fit(); touch(); setStatus('Loaded ' + f.name + '.'); }).catch(() => setStatus('That file could not be read.'));
   e.target.value = '';
 };
-$('preview').onclick = () => { touch(); window.open('index.html?preview=1' + draftId, '_blank'); };
+$('preview').onclick = () => { touch(); window.open('gallery.html?preview=1' + draftId, '_blank'); };
 
 function refresh() { panelExhibition(); panelRoom(); panelWork(); draw(); }
 function start(d) {
@@ -786,8 +786,8 @@ async function signFiles(id, files) {           // temporary addresses, so Previ
   try { localStorage.setItem(CLOUD.filesKey, JSON.stringify(urls)); } catch (e) {}
 }
 async function removeUnused(id, files) {        // files that neither the draft nor the published version uses any more
-  const pub = must(await sb.from('publications').select('files').eq('exhibition_id', id).maybeSingle());
-  const keep = new Set([...Object.values(files), ...Object.values(pub ? pub.files : {})]);
+  const pub = must(await sb.from('publications').select('files,cover').eq('exhibition_id', id).maybeSingle());
+  const keep = new Set([...Object.values(files), ...Object.values(pub ? pub.files : {}), pub && pub.cover]);
   const old = must(await sb.storage.from('exhibitions').list(id, {limit: 1000})).map(f => f.name).filter(n => !keep.has(n));
   if (old.length) must(await sb.storage.from('exhibitions').remove(old.map(n => id + '/' + n)));
 }

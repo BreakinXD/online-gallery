@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online Gallery (demo)</title>
+<!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
+<script src="support.js"></script>
+<script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d1d1f;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+canvas{display:block;touch-action:none}
+[hidden]{display:none!important}
+#start{position:fixed;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(24,24,26,.86);color:#f1f1ee}
+#start div{max-width:480px;max-height:100%;overflow:auto}
+#start .sub{font-size:18px;opacity:.8;margin:0 0 16px}
+#start h1{font:400 44px/1.1 "Iowan Old Style",Palatino,Georgia,serif;margin:0 0 14px}
+#start p,#start li{font-size:16px;line-height:1.5;margin:0 0 8px}
+#start ul{padding-left:18px;margin:16px 0 24px}
+#go{font:inherit;font-size:16px;padding:12px 22px;border:0;background:#f1f1ee;color:#1d1d1f;cursor:pointer}
+#go:hover{background:#fff}
+#go:focus-visible,#close:focus-visible,#pad button:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.5);pointer-events:none}
+#info{position:fixed;right:24px;bottom:24px;z-index:2;width:min(360px,calc(100% - 32px));padding:24px 26px 22px;background:#f8f8f6;color:#1d1d1f;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#info h2{margin:0 28px 6px 0;font:italic 400 26px/1.2 "Iowan Old Style",Palatino,Georgia,serif}
+#info p{margin:0 0 10px;font-size:15px;line-height:1.5}
+#info .by{font-weight:600}
+#info .med{color:#5b5b60}
+#info dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:16px 0 0;padding-top:14px;border-top:1px solid #d6d6d2;font-size:15px}
+#info dt{color:#5b5b60}
+#info dd{margin:0}
+#close{position:absolute;top:10px;right:12px;width:36px;height:36px;border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:#1d1d1f}
+#pad{display:none;position:fixed;left:16px;bottom:24px;z-index:2;flex-direction:column;gap:10px}
+#pad button{width:60px;height:60px;border:0;border-radius:50%;background:rgba(255,255,255,.75);font-size:22px;touch-action:none}
+@media (pointer:coarse){#pad{display:flex}}
+#room{position:fixed;left:16px;top:16px;z-index:1;padding:8px 14px;background:rgba(24,24,26,.65);color:#f1f1ee;font:400 17px/1.2 "Iowan Old Style",Palatino,Georgia,serif;pointer-events:none}
+#map{position:fixed;right:16px;top:16px;z-index:1;background:rgba(24,24,26,.55);pointer-events:none}
+@media (pointer:coarse){#map{width:150px;height:auto}}
+#mute{position:fixed;left:16px;top:58px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
+#mute:hover{background:rgba(24,24,26,.85)}
+#mute:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#room small{display:block;margin-top:4px;font:13px system-ui,sans-serif;opacity:.8}
+#online{position:fixed;left:16px;top:96px;z-index:1;padding:4px 10px;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;pointer-events:none}
+#start .nm{display:block;margin:0 0 18px;font-size:14px}
+#start .nm input{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;font-size:16px;border:0;background:#f1f1ee;color:#1d1d1f}
+#loadbar{height:4px;background:#4a4a4f;margin:0 0 6px}
+#loadbar i{display:block;height:100%;width:0;background:#6aa7ff;transition:width .2s}
+#loadTxt{font-size:13px;opacity:.8;margin:0 0 16px;min-height:18px}
+#go:disabled{opacity:.6;cursor:default}
+#topbar{position:fixed;left:0;top:0;height:3px;width:0;background:#6aa7ff;z-index:5;transition:width .2s;pointer-events:none}
+#qualHud{position:fixed;left:16px;top:126px;z-index:1;padding:4px 10px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;cursor:pointer}
+#qualHud:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#toast{position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:4;max-width:90%;padding:8px 14px;background:rgba(24,24,26,.85);color:#fff;font:14px system-ui,sans-serif;pointer-events:none}
+#start .lite{font-size:14px;margin:18px 0 0;opacity:.85}
+#start .lite a{color:#8ec1ff;margin-right:14px}
+</style>
+</head>
+<body>
+<div id="dot" hidden></div>
+<div id="room"><span id="rn"></span><small id="rnext"></small></div>
+<button id="mute" hidden>Music on</button>
+<div id="online" hidden></div>
+<button id="qualHud" title="Change the quality (Q)">Quality: Auto</button>
+<div id="topbar" hidden></div>
+<div id="toast" hidden></div>
+<canvas id="map" aria-label="Floor plan"></canvas>
+<div id="pad"><button data-k="KeyW" aria-label="Walk forward">▲</button><button data-k="KeyS" aria-label="Walk back">▼</button></div>
+
+<div id="start"><div>
+  <h1 id="exTitle">Online Gallery</h1>
+  <p class="sub" id="exSub"></p>
+  <div id="exIntro"></div>
+  <ul>
+    <li>W A S D to walk, Shift to walk faster</li>
+    <li>Move the mouse (or drag with your finger) to look around</li>
+    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality</li>
+    <li>The blue dotted line on the map is a suggested path</li>
+  </ul>
+  <label class="nm" id="nameBox">Your name (other visitors see it above your head)<input id="myName" maxlength="16" autocomplete="off"></label>
+  <div id="loadbar"><i></i></div><div id="loadTxt">Loading the exhibition...</div>
+  <button id="go" disabled>Loading...</button>
+  <p class="lite" id="liteNote"><a href="lite.html">Simple version</a> (no 3D, for slow devices)</p>
+  <p class="lite"><a href="index.html">All galleries</a></p>
+</div></div>
+
+<aside id="info" hidden role="dialog" aria-labelledby="title">
+  <button id="close" aria-label="Close label">×</button>
+  <h2 id="title"></h2>
+  <p class="by"><span id="artist"></span>, <span id="year"></span></p>
+  <p class="med" id="medium"></p>
+  <p id="desc"></p>
+  <dl><dt>Price</dt><dd id="price"></dd><dt>Contact</dt><dd id="contact"></dd></dl>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script>
+'use strict';
+// ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
+// Without anything behind the address it is this website's own exhibition.
+// An address ending in ?show=some-name opens an exhibition that was published online (cloud.js).
+// Files added in the editor are kept in this browser; in preview mode they are used instead of files on the site.
+const PREVIEW = {};
+const SHOW = location.search.indexOf('preview') >= 0 ? '' : CLOUD.show;
+const U = p => { const other = SHOW ? 'data:,' : p; try { return PREVIEW[p] || PREVIEW[decodeURIComponent(p)] || other; } catch (e) { return other; } };   // an online exhibition only uses its own files
+function loadPreviewFiles() {
+  try { Object.assign(PREVIEW, JSON.parse(localStorage.getItem(CLOUD.filesKey) || '{}')); } catch (e) {}   // files already saved online
+  return new Promise(res => {
+    try {
+      const rq = indexedDB.open(CLOUD.dbName, 1); rq.onupgradeneeded = () => rq.result.createObjectStore('files'); rq.onerror = () => res();
+      rq.onsuccess = () => {
+        const c = rq.result.transaction('files').objectStore('files').openCursor();
+        c.onsuccess = () => { const cur = c.result; if (cur) { PREVIEW[cur.key] = URL.createObjectURL(cur.value.blob); cur.continue(); } else res(); };
+        c.onerror = () => res();
+      };
+    } catch (e) { res(); }
+  });
+}
+function loadData() {
+  const set = d => {
+    window.EXHIBITION = d.exhibition || {title: 'Online Gallery', subtitle: '', intro: [], path: []};
+    window.ROOMS = d.rooms.map(r => Object.assign({}, r, {color: typeof r.color === 'string' ? parseInt(r.color.replace('#', ''), 16) : r.color}));
+    window.ART = d.art || [];
+  };
+  if (location.search.indexOf('preview') >= 0) {
+    try { const d = JSON.parse(localStorage.getItem(CLOUD.draftKey)); if (d && d.rooms) { set(d); return loadPreviewFiles(); } } catch (e) {}
+  }
+  if (SHOW) return new Promise(res => CLOUD.load(SHOW, (message, d, files, login) => {
+    if (message) return showMessage(message, login);        // not open yet, closed, or not found: there is nothing to walk through
+    Object.assign(PREVIEW, files); set(d); res();
+  }));
+  return fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('no json'); return r.json(); }).then(set)
+    .catch(() => new Promise(res => { const s = document.createElement('script'); s.src = 'exhibition.js?v=' + Date.now(); s.onload = res; s.onerror = res; document.head.appendChild(s); }));
+}
+function showMessage(t, login) {
+  const box = document.querySelector('#start div'), h = document.createElement('h1'), p = document.createElement('p');
+  h.textContent = 'Online Gallery'; p.textContent = t; box.textContent = ''; box.append(h, p);
+  const links = document.createElement('p'), link = (text, href) => { const a = document.createElement('a'); a.textContent = text; a.href = href; links.append(a, ' '); return a; };
+  links.className = 'lite'; box.append(links);
+  if (login) link('Log in', 'my.html').onclick = () => { try { localStorage.setItem('gallery-next', 'gallery.html?show=' + SHOW); } catch (e) {} };      // my.html sends them back here
+  link('All galleries', 'index.html');
+  ['room', 'qualHud', 'map'].forEach(i => { document.getElementById(i).hidden = true; });
+}
+loadData().then(startGallery);
+
+function startGallery() {
+if (location.search.indexOf('preview') >= 0) {
+  const b = document.createElement('div'); b.textContent = 'Preview of your draft';
+  b.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:4;padding:4px 12px;background:#2a6fdb;color:#fff;font:13px system-ui,sans-serif;pointer-events:none';
+  document.body.appendChild(b);
+}
+// ---- Setup ------------------------------------------------------------------
+const H = 4.2;
+const $ = id => document.getElementById(id);
+// ---- Loading bar for images and models ----
+let loadStarted = false;
+const loadUI = (loaded, total) => {
+  const pct = total ? Math.round(loaded / total * 100) : 100;
+  $('loadbar').firstElementChild.style.width = pct + '%'; $('topbar').style.width = pct + '%';
+  $('loadTxt').textContent = loaded < total ? 'Loading images and models: ' + loaded + ' of ' + total : 'Everything is loaded.';
+};
+THREE.DefaultLoadingManager.onStart = (u, l, t) => { loadStarted = true; $('topbar').hidden = false; loadUI(l, t); };
+THREE.DefaultLoadingManager.onProgress = (u, l, t) => loadUI(l, t);
+THREE.DefaultLoadingManager.onLoad = () => { loadUI(1, 1); setTimeout(() => { $('topbar').hidden = true; }, 600); };
+setTimeout(() => { if (!loadStarted) loadUI(1, 1); }, 1500);
+function toast(t) { const e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { e.hidden = true; }, 4500); }
+
+// ---- Quality: low, medium or high ----
+const Q = {
+  low: {pr: 0.8, lamps: 1, glow: false, vr: 6, peers: 6, far: 35},
+  medium: {pr: 1, lamps: 2, glow: true, vr: 9, peers: 8, far: 50},
+  high: {pr: Math.min(devicePixelRatio, 2), lamps: 4, glow: true, vr: 12, peers: 12, far: 60}
+};
+const cap = t => t[0].toUpperCase() + t.slice(1);
+function autoLevel() {                          // a guess from the device: memory, processor cores, phone or not, and the graphics chip
+  const mem = navigator.deviceMemory || 4, cores = navigator.hardwareConcurrency || 4, mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  let gpu = '';
+  try { const c = document.createElement('canvas'), gl = c.getContext('webgl'), x = gl && gl.getExtension('WEBGL_debug_renderer_info'); if (x) gpu = gl.getParameter(x.UNMASKED_RENDERER_WEBGL) || ''; if (gl && gl.getExtension('WEBGL_lose_context')) gl.getExtension('WEBGL_lose_context').loseContext(); } catch (e) {}
+  if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return 'low';
+  const score = (mem >= 8 ? 2 : mem >= 4 ? 1 : 0) + (cores >= 8 ? 2 : cores >= 4 ? 1 : 0) - (mobile ? 1 : 0) - (/Intel/i.test(gpu) && !/Iris|Arc/i.test(gpu) ? 1 : 0);
+  return score >= 4 ? 'high' : score >= 2 ? 'medium' : 'low';
+}
+const autoLvl = autoLevel();
+let pref = 'auto', MAXPEERS = 12, VR = 12;
+try { pref = new URLSearchParams(location.search).get('quality') || localStorage.getItem('gallery-quality') || 'auto'; } catch (e) {}
+if (!Q[pref]) pref = 'auto';
+let level = pref === 'auto' ? autoLvl : pref;
+let renderer;
+try { renderer = new THREE.WebGLRenderer({antialias: level !== 'low'}); }
+catch (e) { document.body.innerHTML = '<p style="color:#fff;padding:24px;font:17px system-ui,sans-serif">This browser cannot run 3D (WebGL). <a style="color:#8ec1ff" href="lite.html' + location.search + '">Open the simple version</a> of the exhibition, or try Chrome, Firefox, Edge or Safari.</p>'; throw e; }
+renderer.setPixelRatio(Q[level].pr);
+const cv = renderer.domElement;
+document.body.prepend(cv);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe9eaec);
+const cam = new THREE.PerspectiveCamera(70, 1, 0.1, 60);
+cam.rotation.order = 'YXZ';
+const startRoom = ROOMS.find(r => r.id === (new URLSearchParams(location.search).get('room') || EXHIBITION.start)) || ROOMS.find(r => r.id === 'hall') || ROOMS[0];
+cam.position.set(startRoom.x, 1.65, startRoom.z + startRoom.d / 2 - 2);
+
+const mat = c => new THREE.MeshLambertMaterial({color: c});
+let visTarget = null;                         // while a room is built, its plain walls and floor are collected here
+function box(w, h, d, c, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), c && c.isMaterial ? c : mat(c));
+  m.position.set(x, y, z); scene.add(m); if (visTarget) visTarget.push(m); return m;
+}
+
+// ---- Rooms: floor, ceiling and walls with doorways (layout comes from ROOMS in exhibition.js) ----
+const WT = 0.2, DW = 2.4, DH = 3;          // wall thickness, doorway width and height
+const obstacles = [], wallSolids = [];                       // solid boxes the visitor cannot walk through
+function solid(x0, x1, z0, z1) { obstacles.push({x0, x1, z0, z1}); }
+function buildWall(room, side) {
+  const H = room.h || 4.2;
+  const horiz = side === 'back' || side === 'front';
+  const len = horiz ? room.w : room.d, mid = horiz ? room.x : room.z;
+  const fixed = {back: room.z - room.d / 2, front: room.z + room.d / 2, left: room.x - room.w / 2, right: room.x + room.w / 2}[side];
+  const doors = (room.doors || []).filter(d => d.wall === side).map(d => d.at).sort((p, q) => p - q);
+  const inward = {back: 1, front: -1, left: 1, right: -1}[side];
+  const piece = (a, b, y0, y1, isSolid) => {
+    if (b - a < 0.01) return;
+    const c = (a + b) / 2 + mid, ln = b - a, hh = y1 - y0, y = (y0 + y1) / 2;
+    // Each room builds only the inner half of its wall, so two rooms sharing a wall never overlap and never flicker
+    const HT = WT / 2, wc = fixed + inward * HT / 2, w0 = Math.min(fixed, fixed + inward * HT), w1 = Math.max(fixed, fixed + inward * HT);
+    const wm = room._wallMat, mesh = horiz ? box(ln, hh, HT, wm, c, y, wc) : box(HT, hh, ln, wm, wc, y, c);
+    if (wm.userData.textured) worldUV(mesh, wm.userData.scale);
+    if (isSolid) { if (horiz) solid(a + mid, b + mid, w0, w1); else solid(w0, w1, a + mid, b + mid); wallSolids.push(horiz ? {x0: a + mid, x1: b + mid, z0: w0, z1: w1} : {x0: w0, x1: w1, z0: a + mid, z1: b + mid}); }
+  };
+  let cur = -len / 2;
+  doors.forEach(at => { piece(cur, at - DW / 2, 0, H, true); piece(at - DW / 2, at + DW / 2, DH, H, false); cur = at + DW / 2; });
+  piece(cur, len / 2, 0, H, true);
+}
+
+// Floor texture: wood planks drawn on a canvas, so no image files are needed
+const fc = document.createElement('canvas'); fc.width = fc.height = 256;
+const fg = fc.getContext('2d');
+for (let i = 0; i < 8; i++) { fg.fillStyle = `hsl(28,${18 + i * 2}%,${44 + (i % 3) * 4}%)`; fg.fillRect(i * 32 + 1, 0, 30, 256); }
+const floorTex = new THREE.CanvasTexture(fc);
+
+// ---- Wall and floor styles: plain colour, patterns drawn in code (tinted by the colour), or your own image ----
+const DEFSCALE = {wood: 2, concrete: 2, tiles: 2, plaster: 2, brick: 1.2};   // metres covered by one tile of the pattern
+const texCache = {};
+function styleTexture(style) {
+  if (texCache[style]) return texCache[style];
+  let c;
+  if (style === 'wood') c = fc;
+  else {
+    c = document.createElement('canvas'); c.width = c.height = 256;
+    const q = c.getContext('2d'), r = rng(style.length * 131 + 7);
+    if (style === 'brick') {
+      q.fillStyle = '#e4e4e0'; q.fillRect(0, 0, 256, 256);
+      for (let row = 0; row < 12; row++) for (let k = -1; k < 5; k++) { const l = 168 + r() * 50; q.fillStyle = `rgb(${l},${l},${l})`; q.fillRect(k * 64 + (row % 2 ? 32 : 0) + 2, row * 256 / 12 + 2, 60, 256 / 12 - 4); }
+    } else if (style === 'tiles') {
+      q.fillStyle = '#9d9d9a'; q.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const l = (i + j) % 2 ? 214 : 242; q.fillStyle = `rgb(${l},${l},${l - 2})`; q.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); }
+    } else {                                    // concrete and plaster
+      const base = style === 'plaster' ? 238 : 205, amp = style === 'plaster' ? 7 : 16, img = q.createImageData(256, 256);
+      for (let i = 0; i < 65536; i++) { const v = base + (r() - 0.5) * amp * 2; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+      q.putImageData(img, 0, 0);
+      if (style === 'concrete') { q.fillStyle = 'rgba(0,0,0,0.2)'; q.fillRect(0, 0, 256, 2); q.fillRect(0, 0, 2, 256); }
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return texCache[style] = t;
+}
+function makeSurface(style, color, image, scale, rx, ry) {
+  const hex = typeof color === 'number' ? color : parseInt(String(color || '#cccccc').replace('#', ''), 16);
+  const m = new THREE.MeshLambertMaterial({color: hex}); m.userData.scale = scale;
+  if (style === 'image' && image) {
+    m.color.setHex(0xffffff); m.userData.textured = true;
+    new THREE.TextureLoader().load(U(image), t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); m.map = t; m.needsUpdate = true; },
+      undefined, () => { m.color.setHex(hex); console.warn('Could not load ' + image + ', using a plain colour instead.'); });
+  } else if (style && style !== 'plain' && style !== 'image') {
+    const t = styleTexture(style).clone(); t.needsUpdate = true; t.repeat.set(rx, ry); m.map = t; m.userData.textured = true;
+  }
+  return m;
+}
+function worldUV(m, scale) {                    // pattern follows world position, so it runs on across wall pieces
+  const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, o = m.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + o.x, y = p.getY(i) + o.y, z = p.getZ(i) + o.z, nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+    let u, v = y;
+    if (Math.abs(ny) > 0.5) { u = x; v = z; } else if (Math.abs(nz) > 0.5) u = nz > 0 ? x : -x; else u = nx > 0 ? -z : z;
+    uv.setXY(i, u / scale, v / scale);
+  }
+  uv.needsUpdate = true;
+}
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+ROOMS.forEach((room, ri) => {
+  visTarget = room._vis = [];
+  const H = room.h || 4.2;
+  const fs = room.floor || 'wood', fsc = room.floorScale || DEFSCALE[fs] || 2, ws = room.wall || 'plain';
+  room._wallMat = makeSurface(ws, room.color, room.wallImage, room.wallScale || DEFSCALE[ws] || 2, 1, 1);
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.d), makeSurface(fs, room.floorColor || (fs === 'plain' ? '#c8c4bc' : '#ffffff'), room.floorImage, fsc, room.w / fsc, room.d / fsc));
+  f.rotation.x = -Math.PI / 2; f.position.set(room.x, 0, room.z); scene.add(f); room._vis.push(f);
+  box(room.w, 0.2, room.d, 0xf7f7f7, room.x, H + 0.1, room.z);
+  ['back', 'front', 'left', 'right'].forEach(side => buildWall(room, side));
+  visTarget = null;
+  // If two rooms overlap exactly, the later room always wins instead of the surfaces flickering
+  room._vis.forEach(m => { m.material.polygonOffset = true; m.material.polygonOffsetFactor = -(ri + 1); m.material.polygonOffsetUnits = -(ri + 1); });
+  if (room.lighting === 'panels') {            // decorative ceiling panels (cost nothing)
+    const rows = Math.max(1, Math.floor(room.d / 5)), len = Math.min(room.w * 0.5, 8), pm = new THREE.MeshBasicMaterial({color: 0xffffff}), gap = room.d / (rows + 1);
+    for (let k = 0; k < rows; k++) room._vis.push(box(len, 0.04, 0.35, pm, room.x, H - 0.03, room.z - room.d / 2 + gap * (k + 1)));
+  }
+});
+
+const lamps = Array.from({length: Math.min(4, ROOMS.length)}, () => { const l = new THREE.PointLight(0xfff4e6, 0.5, 22); scene.add(l); return l; });
+let nLamps = lamps.length;
+function placeLamps() {                         // real lights are few (4 at most, fewer on weaker settings): they sit in the rooms nearest to the visitor
+  const p = cam.position, near = ROOMS.length <= nLamps ? ROOMS : [...ROOMS].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+  lamps.slice(0, nLamps).forEach((l, i) => l.position.set(near[i].x, (near[i].h || 4.2) - 0.4, near[i].z));
+}
+placeLamps();
+const glows = [];
+function applyQuality() {
+  const q = Q[level]; renderer.setPixelRatio(q.pr); cam.far = q.far; cam.updateProjectionMatrix();
+  const n = Math.min(lamps.length, q.lamps);
+  if (n !== nLamps) {
+    lamps.forEach((l, i) => { if (i < n) { if (!l.parent) scene.add(l); } else scene.remove(l); }); nLamps = n; placeLamps();
+    scene.traverse(o => { [].concat(o.material || []).forEach(m => { m.needsUpdate = true; }); });
+  }
+  glows.forEach(g => { g.visible = q.glow; }); VR = q.vr; MAXPEERS = q.peers;
+  $('qualHud').textContent = 'Quality: ' + (pref === 'auto' ? 'Auto (' + cap(level) + ')' : cap(level));
+  resize();
+}
+function setPref(p) { pref = p; try { localStorage.setItem('gallery-quality', p); } catch (e) {} level = p === 'auto' ? autoLvl : p; applyQuality(); toast('Quality: ' + (p === 'auto' ? 'Auto, using ' + cap(level) : cap(p))); }
+function cycleQuality() { const order = ['auto', 'low', 'medium', 'high']; setPref(order[(order.indexOf(pref) + 1) % order.length]); }
+$('qualHud').onclick = cycleQuality;
+applyQuality();
+let fpsLast = 0, fpsN = 0, fpsT = 0, warm = 0;
+function watchFps() {                           // on Auto: if the gallery runs slowly for a few seconds, lower the quality one step
+  const now = performance.now(), d = fpsLast ? now - fpsLast : 0; fpsLast = now;
+  if (pref !== 'auto' || !$('start').hidden || level === 'low' || document.hidden || d > 1000) { fpsN = fpsT = 0; if (!$('start').hidden) warm = 0; return; }
+  warm += d; if (warm < 2500) return;
+  fpsN++; fpsT += d;
+  if (fpsT > 5000) {
+    const fps = fpsN * 1000 / fpsT; fpsN = fpsT = 0;
+    if (fps < 24) { level = level === 'high' ? 'medium' : 'low'; applyQuality(); warm = 0; toast('Lowered the quality to ' + cap(level) + ' for smoother movement. Press Q to change it.'); }
+  }
+}
+
+// Bench in the middle of the main hall (only if there is a room at the centre)
+if (ROOMS.some(r => Math.abs(r.x) < r.w / 2 && Math.abs(r.z) < r.d / 2)) { box(3, 0.45, 0.9, 0x2b2b2e, 0, 0.225, 0); solid(-1.5, 1.5, -0.45, 0.45); }
+
+// ---- Placeholder artwork drawn in code (replace with real images later) --------
+const PAL = [['#1d3557','#457b9d','#f1faee','#e63946'], ['#264653','#2a9d8f','#e9c46a','#f4a261'],
+             ['#3d405b','#e07a5f','#f2cc8f','#81b29a'], ['#2b2d42','#8d99ae','#edf2f4','#ef233c']];
+function rng(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function makeArt(i, w, h) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w);
+  const g = c.getContext('2d'), r = rng(i * 977 + 13), p = PAL[i % 4], n = 14;
+  g.fillStyle = p[2]; g.fillRect(0, 0, c.width, c.height);
+  for (let k = 0; k < n; k++) {
+    g.globalAlpha = 0.55 + r() * 0.4; g.fillStyle = p[Math.floor(r() * 4)];
+    const x = r() * c.width, y = r() * c.height, s = 40 + r() * 160;
+    if (i % 3 === 0) { g.beginPath(); g.arc(x, y, s / 1.5, 0, 7); g.fill(); }
+    else if (i % 3 === 1) g.fillRect(x - s, (k / n) * c.height, s * 2.5, c.height / n + 4);
+    else { g.save(); g.translate(x, y); g.rotate(r() * 3); g.fillRect(-s / 2, -s / 4, s, s / 2); g.restore(); }
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+const picks = [], dots = [], spinners = [], videos = [];
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+const gltfLoader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
+// Size on the wall: height h (metres), width from the image or video shape. Large works are scaled down to fit.
+function dims(a, ratio) {
+  const h0 = a.h || 1.5, w0 = ratio ? h0 * ratio : (a.w || h0 * 1.3);
+  const k = Math.min(1, 3.4 / w0, 2.6 / h0);
+  return [w0 * k, h0 * k];
+}
+const roomOf = a => ROOMS.find(r => r.id === (a.room || 'hall')) || ROOMS[0];
+
+// Paintings, photographs and video screens hang on a wall
+let glowTex = null;
+function addSpot(g, w, h, R) {
+  if (!glowTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const q = c.getContext('2d'), gr = q.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,244,225,0.9)'); gr.addColorStop(1, 'rgba(255,244,225,0)'); q.fillStyle = gr; q.fillRect(0, 0, 128, 128); glowTex = new THREE.CanvasTexture(c);
+  }
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(w + 2.2, h + 2.2), new THREE.MeshBasicMaterial({map: glowTex, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending}));
+  glow.position.set(0, 0.3, 0.012); glow.visible = Q[level].glow; glows.push(glow); g.add(glow);
+  const top = (R.h || 4.2) - 1.7, lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.18, 12), mat(0x1f2023)); lamp.position.set(0, top - 0.1, 0.9); g.add(lamp);
+  const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.06, 12), new THREE.MeshBasicMaterial({color: 0xfff4d6})); bulb.rotation.x = Math.PI / 2; bulb.position.set(0, top - 0.2, 0.9); g.add(bulb);
+}
+function addWallWork(a, i) {
+  const R = roomOf(a), photo = a.type === 'photo', video = a.type === 'video';
+  const bd = photo ? 0.34 : video ? 0.12 : 0.16, fcol = photo ? 0xf6f6f3 : video ? 0x0c0c0d : 0x1b1b1c;
+  const [w, h] = dims(a);
+  const g = new THREE.Group();
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + bd, h + bd, 0.06), mat(fcol)); frame.position.z = 0.03; g.add(frame);
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map: makeArt(i, w, h)}));
+  pic.position.z = 0.065; pic.userData = a; g.add(pic); picks.push(pic);
+  const o = WT / 2, hw = R.w / 2, hd = R.d / 2;
+  const [x, z, ry] = {back: [R.x + a.at, R.z - hd + o, 0], front: [R.x + a.at, R.z + hd - o, Math.PI], left: [R.x - hw + o, R.z + a.at, Math.PI / 2], right: [R.x + hw - o, R.z + a.at, -Math.PI / 2]}[a.wall];
+  g.position.set(x, 1.7, z); g.rotation.y = ry; scene.add(g); dots.push({x, z});
+  if (R.lighting === 'spots') addSpot(g, w, h, R);
+  const refit = (w2, h2) => {
+    frame.geometry.dispose(); frame.geometry = new THREE.BoxGeometry(w2 + bd, h2 + bd, 0.06);
+    pic.geometry.dispose(); pic.geometry = new THREE.PlaneGeometry(w2, h2);
+  };
+  if (video && a.video) {
+    const v = document.createElement('video');
+    v.crossOrigin = 'anonymous'; v.loop = true; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+    v.addEventListener('loadedmetadata', () => {
+      refit(...dims(a, v.videoWidth / v.videoHeight));
+      const vt = new THREE.VideoTexture(v); vt.minFilter = THREE.LinearFilter; vt.generateMipmaps = false;
+      pic.material.map = vt; pic.material.needsUpdate = true;
+    });
+    v.addEventListener('error', () => console.warn('Could not load ' + a.video + ', showing a placeholder instead.'));
+    v.src = U(a.video); videos.push({a, v, x, z});
+  } else if (a.img) {
+    new THREE.TextureLoader().load(U(a.img), tex => {
+      refit(...dims(a, tex.image.width / tex.image.height));
+      tex.anisotropy = maxAniso; pic.material.map = tex; pic.material.needsUpdate = true;
+    }, undefined, () => console.warn('Could not load ' + a.img + ', showing a placeholder instead.'));
+  }
+}
+
+// Sculptures stand on a plinth. Without a model file a test shape is shown.
+function addSculpture(a) {
+  const R = roomOf(a), x = R.x + (a.x || 0), z = R.z + (a.z || 0), PH = a.plinth !== undefined ? a.plinth : 0.9;
+  solid(x - 0.35, x + 0.35, z - 0.35, z + 0.35); dots.push({x, z});
+  if (PH > 0) { const plinth = box(0.7, PH, 0.7, 0xe8e8e5, x, PH / 2, z); plinth.userData = a; picks.push(plinth); }
+  const holder = new THREE.Group(); holder.position.set(x, PH, z); scene.add(holder);
+  if (a.spin) spinners.push(holder);
+  const finish = obj => obj.traverse(m => { if (m.isMesh) { m.userData = a; picks.push(m); } });
+  function testShape() {
+    const k = a.size || 1, m = new THREE.Mesh(new THREE.TorusKnotGeometry(0.3, 0.1, 100, 14), new THREE.MeshLambertMaterial({color: 0xc65d3b}));
+    m.scale.setScalar(k); m.position.y = 0.45 * k; holder.add(m); finish(m);
+  }
+  if (a.model && gltfLoader) {
+    gltfLoader.load(U(a.model), gltf => {
+      const model = gltf.scene, bb = new THREE.Box3().setFromObject(model), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      const k = Math.min((a.size || 1.2) / sz.y, 1.6 / Math.max(sz.x, sz.z));
+      model.scale.setScalar(k); model.position.set(-c.x * k, -bb.min.y * k, -c.z * k);
+      model.traverse(m => { if (m.isMesh && m.material && m.material.map) { m.material.map.encoding = THREE.LinearEncoding; m.material.needsUpdate = true; } });
+      holder.add(model); finish(model);
+    }, undefined, () => { console.warn('Could not load ' + a.model + ', showing a test shape instead.'); testShape(); });
+  } else testShape();
+}
+
+ART.forEach((a, i) => a.type === 'sculpture' ? addSculpture(a) : addWallWork(a, i));
+
+// ---- Entrance text and wall texts ------------------------------------------------
+document.title = EXHIBITION.title;
+$('exTitle').textContent = EXHIBITION.title; $('exSub').textContent = EXHIBITION.subtitle || '';
+(EXHIBITION.intro || []).forEach(t => { const p = document.createElement('p'); p.textContent = t; $('exIntro').appendChild(p); });
+
+function wallText(room) {                       // title and text written straight onto the wall
+  const t = room.text; if (!t) return;
+  const c = room.color, dark = ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11 < 110;
+  const CW = 800, pad = 30, TL = 70, BL = 44, cv = document.createElement('canvas'); cv.width = CW;
+  let g = cv.getContext('2d');
+  const wrap = (txt, font) => {
+    g.font = font; const lines = []; let cur = '';
+    txt.split(' ').forEach(w => { const test = cur ? cur + ' ' + w : w; if (g.measureText(test).width > CW - 2 * pad && cur) { lines.push(cur); cur = w; } else cur = test; });
+    lines.push(cur); return lines;
+  };
+  const tf = 'italic 58px Georgia, serif', bf = '32px system-ui, sans-serif';
+  const tl = wrap(t.title, tf), bl = wrap(t.body || '', bf), CH = pad * 2 + tl.length * TL + 16 + bl.length * BL;
+  cv.height = CH; g = cv.getContext('2d');
+  g.fillStyle = dark ? '#f1f1ee' : '#1d1d1f'; g.textBaseline = 'top';
+  g.font = tf; tl.forEach((l, i) => g.fillText(l, pad, pad + i * TL));
+  g.font = bf; bl.forEach((l, i) => g.fillText(l, pad, pad + tl.length * TL + 16 + i * BL));
+  const tex = new THREE.CanvasTexture(cv); tex.anisotropy = maxAniso;
+  const pw = t.width || 1.6, ph = pw * CH / CW;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({map: tex, transparent: true}));
+  const at = t.at !== undefined ? t.at : -(room.w / 2 - 1.4), o = WT / 2 + 0.01, hw = room.w / 2, hd = room.d / 2;
+  const [x, z, ry] = {back: [room.x + at, room.z - hd + o, 0], front: [room.x + at, room.z + hd - o, Math.PI], left: [room.x - hw + o, room.z + at, Math.PI / 2], right: [room.x + hw - o, room.z + at, -Math.PI / 2]}[t.wall || 'back'];
+  m.position.set(x, 1.8, z); m.rotation.y = ry; scene.add(m);
+}
+ROOMS.forEach(wallText);
+
+// ---- Rooms made in Blender: a model replaces the plain walls and floor (walls, doors and paintings stay as in ROOMS) ----
+ROOMS.forEach(room => {
+  if (!room.model || !gltfLoader) return;
+  gltfLoader.load(U(room.model), gltf => {
+    const m = gltf.scene; m.position.set(room.x, 0, room.z);
+    m.traverse(o => {
+      if (!o.isMesh) return;
+      if (o.material.map) { o.material.map.encoding = THREE.LinearEncoding; o.material.map.anisotropy = maxAniso; o.material.needsUpdate = true; }
+      if (room.baked) { const old = o.material; o.material = new THREE.MeshBasicMaterial({map: old.map, color: old.color, side: old.side, vertexColors: old.vertexColors}); }
+    });
+    scene.add(m); (room._vis || []).forEach(v => { v.visible = false; });
+  }, undefined, () => console.warn('Could not load ' + room.model + ', using the plain room instead.'));
+});
+
+// ---- Controls ---------------------------------------------------------------
+const keys = {};
+let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
+
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+
+function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === cv; $('dot').hidden = !locked; });
+
+cv.addEventListener('pointerdown', e => { drag = true; moved = 0; lx = e.clientX; ly = e.clientY; });
+addEventListener('pointermove', e => {
+  let dx = 0, dy = 0;
+  if (locked) { dx = e.movementX; dy = e.movementY; }
+  else if (drag) { dx = e.clientX - lx; dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy); }
+  yaw -= dx * 0.003; pitch = Math.max(-1.2, Math.min(1.2, pitch - dy * 0.003));
+});
+addEventListener('pointerup', e => {
+  if (!drag) return; drag = false;
+  if (moved > 6 || e.target !== cv) return;
+  const hit = pick(locked ? 0 : e.clientX / innerWidth * 2 - 1, locked ? 0 : -(e.clientY / innerHeight) * 2 + 1);
+  if (hit) openInfo(hit); else if (!locked) lockMouse();
+});
+
+const ray = new THREE.Raycaster();
+function pick(x, y) { ray.setFromCamera({x, y}, cam); const h = ray.intersectObjects(picks)[0]; return h ? h.object.userData : null; }
+
+function openInfo(a) {
+  if (document.exitPointerLock) document.exitPointerLock();
+  for (const k of ['title', 'artist', 'year', 'medium', 'desc', 'price', 'contact']) $(k).textContent = a[k];
+  $('info').hidden = false; infoOpen = true;
+}
+function closeInfo() { $('info').hidden = true; infoOpen = false; }
+$('close').addEventListener('click', closeInfo);
+$('go').addEventListener('click', () => { $('start').hidden = true; startAudio(); startNet(); lockMouse(); });
+
+document.querySelectorAll('#pad button').forEach(b => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, () => { keys[k] = false; }));
+});
+
+// ---- Floor plan map and room name ------------------------------------------------
+const mapC = $('map'), mg = mapC.getContext('2d');
+const bx0 = Math.min(...ROOMS.map(r => r.x - r.w / 2)), bx1 = Math.max(...ROOMS.map(r => r.x + r.w / 2));
+const bz0 = Math.min(...ROOMS.map(r => r.z - r.d / 2)), bz1 = Math.max(...ROOMS.map(r => r.z + r.d / 2));
+const PAD = 8, MW = 240, sc = (MW - 2 * PAD) / (bx1 - bx0), MH = Math.round((bz1 - bz0) * sc + 2 * PAD);
+mapC.width = MW; mapC.height = MH;
+const mx = x => PAD + (x - bx0) * sc, mz = z => PAD + (z - bz0) * sc;
+const PATH = (EXHIBITION.path || ROOMS.map(r => r.id)).filter(id => ROOMS.some(r => r.id === id));
+const stops = {}; PATH.forEach((id, k) => { (stops[id] = stops[id] || []).push(k + 1); });
+function doorWorld(r, d) {
+  const hw = r.w / 2, hd = r.d / 2;
+  return {back: [r.x + d.at, r.z - hd], front: [r.x + d.at, r.z + hd], left: [r.x - hw, r.z + d.at], right: [r.x + hw, r.z + d.at]}[d.wall];
+}
+const route = [];                               // the suggested path as points on the map
+PATH.forEach((id, k) => {
+  const r = ROOMS.find(q => q.id === id);
+  if (k > 0) {
+    const prev = ROOMS.find(q => q.id === PATH[k - 1]);
+    const d = (prev.doors || []).map(dd => doorWorld(prev, dd)).find(([dx, dz]) => Math.abs(dx - r.x) <= r.w / 2 + 0.1 && Math.abs(dz - r.z) <= r.d / 2 + 0.1);
+    if (d) route.push(d);
+  }
+  route.push([r.x, r.z]);
+});
+let step = 0;
+function enterRoom(r) {
+  $('rn').textContent = r.name;
+  if (PATH[step + 1] === r.id) step++;
+  else if (PATH[step] !== r.id) { const k = PATH.indexOf(r.id, step); if (k >= 0) step = k; }
+  $('rnext').textContent = !PATH.length ? '' : PATH[step + 1] ? 'Next: ' + ROOMS.find(q => q.id === PATH[step + 1]).name : 'End of the suggested path';
+}
+let curRoom = null;
+function hud() {
+  const p = cam.position;
+  const r0 = ROOMS.find(r => Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.z - r.z) < r.d / 2);
+  if (r0 && r0 !== curRoom) { curRoom = r0; enterRoom(r0); }
+  if (mapC.hidden) return;
+  mg.clearRect(0, 0, MW, MH);
+  ROOMS.forEach(r => {
+    const x = mx(r.x - r.w / 2), y = mz(r.z - r.d / 2), w = r.w * sc, h = r.d * sc;
+    mg.fillStyle = r === curRoom ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.7)'; mg.fillRect(x, y, w, h);
+    mg.strokeStyle = '#1d1d1f'; mg.lineWidth = 2; mg.strokeRect(x, y, w, h);
+    mg.fillStyle = '#4a4a4f'; mg.font = '11px system-ui,sans-serif'; mg.fillText(r.name, x + 6, y + 15);
+  });
+  mg.strokeStyle = '#fff'; mg.lineWidth = 4;
+  ROOMS.forEach(r => (r.doors || []).forEach(d => {
+    const hw = r.w / 2, hd = r.d / 2;
+    const [x1, z1, x2, z2] = {back: [r.x + d.at - DW / 2, r.z - hd, r.x + d.at + DW / 2, r.z - hd], front: [r.x + d.at - DW / 2, r.z + hd, r.x + d.at + DW / 2, r.z + hd],
+      left: [r.x - hw, r.z + d.at - DW / 2, r.x - hw, r.z + d.at + DW / 2], right: [r.x + hw, r.z + d.at - DW / 2, r.x + hw, r.z + d.at + DW / 2]}[d.wall];
+    mg.beginPath(); mg.moveTo(mx(x1), mz(z1)); mg.lineTo(mx(x2), mz(z2)); mg.stroke();
+  }));
+  mg.fillStyle = '#1d1d1f';
+  dots.forEach(q => { mg.beginPath(); mg.arc(mx(q.x), mz(q.z), 2.5, 0, 7); mg.fill(); });
+  if (route.length > 1) {
+    mg.save(); mg.setLineDash([5, 4]); mg.strokeStyle = '#2a6fdb'; mg.lineWidth = 2; mg.beginPath();
+    route.forEach((q, k) => k ? mg.lineTo(mx(q[0]), mz(q[1])) : mg.moveTo(mx(q[0]), mz(q[1]))); mg.stroke(); mg.restore();
+  }
+  mg.font = 'bold 10px system-ui,sans-serif'; mg.textAlign = 'center'; mg.textBaseline = 'middle';
+  Object.keys(stops).forEach(id => {
+    const r = ROOMS.find(q => q.id === id), t = stops[id].join(','), w = mg.measureText(t).width + 10;
+    mg.fillStyle = '#2a6fdb'; mg.fillRect(mx(r.x) - w / 2, mz(r.z) - 8, w, 16); mg.fillStyle = '#fff'; mg.fillText(t, mx(r.x), mz(r.z));
+  });
+  mg.textAlign = 'start'; mg.textBaseline = 'alphabetic';
+  const px = mx(p.x), pz = mz(p.z), dx = -Math.sin(yaw), dz = -Math.cos(yaw);
+  mg.fillStyle = '#d6322a'; mg.beginPath();
+  mg.moveTo(px + dx * 9, pz + dz * 9); mg.lineTo(px - dx * 4 - dz * 5, pz - dz * 4 + dx * 5); mg.lineTo(px - dx * 4 + dz * 5, pz - dz * 4 - dx * 5);
+  mg.closePath(); mg.fill();
+}
+
+// ---- Sound: every room has a speaker. The closer you are, the louder it is. ---------------
+const WALLSOUND = EXHIBITION.wallSound !== undefined ? EXHIBITION.wallSound : 0.5;   // how much a wall blocks sound (0 to 1)
+function wallBetween(x0, z0, x1, z1) {         // does a wall stand between a speaker and the visitor? (open doorways let sound through)
+  const dx = x1 - x0, dz = z1 - z0;
+  return wallSolids.some(o => {
+    let t0 = 0, t1 = 1;
+    for (const [p, d, lo, hi] of [[x0, dx, o.x0, o.x1], [z0, dz, o.z0, o.z1]]) {
+      if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) return false; }
+      else { let a = (lo - p) / d, b = (hi - p) / d; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) return false; }
+    }
+    return true;
+  });
+}
+const RANGE = 14;                              // metres the sound carries (a room can set its own range)
+let AC = null, master = null, musicOn = true;
+const speakers = [];
+const CHORDS = [[220, 277.18, 329.63], [196, 233.08, 293.66], [261.63, 329.63, 392], [174.61, 220, 261.63]];
+
+function speakersOf(rm) {                       // a room has a list of speakers (older files had one speaker per room)
+  if (Array.isArray(rm.speakers)) return rm.speakers.map(sp => Object.assign({x: 0, z: 0}, sp));
+  if (rm.music === false) return [];
+  const p = rm.speaker || {};
+  return [{x: p.x !== undefined ? p.x : rm.w / 2 - 1.8, z: p.z !== undefined ? p.z : -rm.d / 2 + 1.5, music: rm.music, volume: rm.volume, range: rm.range}];
+}
+let spkCount = 0;
+ROOMS.forEach(rm => speakersOf(rm).forEach(sp => {
+  const i = spkCount++, x = rm.x + sp.x, z = rm.z + sp.z;
+  const sg = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.3, 0.4), mat(0x1f2023)); body.position.y = 0.65; sg.add(body);
+  const woofer = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshBasicMaterial({color: 0x55575c})); woofer.position.set(0, 0.45, 0.205); sg.add(woofer);
+  const tweeter = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), new THREE.MeshBasicMaterial({color: 0x55575c})); tweeter.position.set(0, 1.0, 0.205); sg.add(tweeter);
+  sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(rm.x - x, rm.z - z); scene.add(sg);
+  solid(x - 0.25, x + 0.25, z - 0.25, z + 0.25);
+  speakers.push({room: sp, x, z, i, out: null, pan: null, el: null, started: false});
+}));
+
+function pad(s) {                              // soft generated test sound (a slow chord)
+  const f = CHORDS[s.i % CHORDS.length].concat(CHORDS[s.i % CHORDS.length][0] / 2);
+  f.forEach((hz, k) => {
+    const o = AC.createOscillator(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain();
+    o.type = 'sine'; o.frequency.value = hz; g.gain.value = 0.09;
+    lfo.frequency.value = 0.05 + k * 0.03; lg.gain.value = 0.05; lfo.connect(lg); lg.connect(g.gain);
+    o.connect(g); g.connect(s.out); o.start(); lfo.start();
+  });
+}
+function playlist(s, tracks) {                 // plays the room's files one after another, then starts again
+  const el = new Audio(); el.crossOrigin = 'anonymous'; el.preload = 'none'; let n = 0; el.src = U(tracks[0]);
+  el.addEventListener('ended', () => { n = (n + 1) % tracks.length; el.src = U(tracks[n]); el.play().catch(() => {}); });
+  AC.createMediaElementSource(el).connect(s.out); s.el = el;
+}
+function startAudio() {                        // must run after a click, so it starts from "Enter the gallery"
+  if (AC || !speakers.length) return;
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+  master = AC.createGain(); master.gain.value = 0.8; master.connect(AC.destination);
+  speakers.forEach(s => {
+    s.out = AC.createGain(); s.out.gain.value = 0;
+    s.lp = AC.createBiquadFilter(); s.lp.type = 'lowpass'; s.lp.frequency.value = 20000; s.out.connect(s.lp);
+    if (AC.createStereoPanner) { s.pan = AC.createStereoPanner(); s.lp.connect(s.pan); s.pan.connect(master); } else s.lp.connect(master);
+    const m = s.room.music, tracks = typeof m === 'string' ? [m] : m;
+    if (Array.isArray(tracks) && tracks.length) playlist(s, tracks); else pad(s);
+  });
+  $('mute').hidden = false;
+}
+function setMusic(on) {
+  musicOn = on; master.gain.setTargetAtTime(on ? 0.8 : 0, AC.currentTime, 0.05);
+  $('mute').textContent = on ? 'Music on' : 'Music off';
+}
+$('mute').addEventListener('click', () => setMusic(!musicOn));
+document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? AC.suspend() : AC.resume(); });
+function audioUpdate() {
+  if (!AC) return;
+  const p = cam.position, rx = Math.cos(yaw), rz = -Math.sin(yaw), t = AC.currentTime;
+  speakers.forEach(s => {
+    const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
+    let g = Math.pow(Math.max(0, 1 - d / (s.room.range || RANGE)), 1.6) * (s.room.volume !== undefined ? s.room.volume : 1);
+    const wall = wallBetween(p.x, p.z, s.x, s.z); if (wall) g *= 1 - 0.8 * WALLSOUND;
+    s.out.gain.setTargetAtTime(g, t, 0.1); s.lp.frequency.setTargetAtTime(wall ? 20000 * Math.pow(0.02, WALLSOUND) : 20000, t, 0.15);
+    if (s.pan) s.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (dx * rx + dz * rz) / Math.max(d, 1))), t, 0.1);
+    if (s.el && !s.started && g > 0.01) { s.started = true; s.el.play().catch(() => {}); }
+  });
+}
+
+function videoUpdate() {                       // video screens play (and make sound) only when you are near them
+  if (!videos.length || !$('start').hidden) return;
+  const p = cam.position;
+  videos.forEach(o => {
+    const d = Math.hypot(o.x - p.x, o.z - p.z), v = o.v;
+    if (d < VR) {
+      if (v.paused) v.play().catch(() => {});
+      if (o.a.sound) { v.muted = !musicOn; v.volume = Math.pow(Math.max(0, 1 - d / VR), 1.6); }
+    } else if (!v.paused) v.pause();
+  });
+}
+
+// ---- Other visitors: peer to peer, no server. Each one appears as a stick figure with a name above the head. ----
+const others = {}, direct = {}, gone = {}, preview = location.search.indexOf('preview') >= 0, myId = Math.random().toString(36).slice(2, 10);
+let netSend = null, relSend = null, myName = 'Guest';
+try { $('myName').value = localStorage.getItem('gallery-name') || 'Guest' + Math.floor(100 + Math.random() * 900); } catch (e) { $('myName').value = 'Guest' + Math.floor(100 + Math.random() * 900); }
+if (EXHIBITION.online === false) $('nameBox').hidden = true;
+function nameTag(text) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const q = c.getContext('2d');
+  q.font = 'bold 30px system-ui,sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle';
+  const w = Math.min(244, q.measureText(text).width + 24); q.fillStyle = 'rgba(24,24,26,0.78)'; q.fillRect(128 - w / 2, 8, w, 48); q.fillStyle = '#fff'; q.fillText(text, 128, 33, 232);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true})); sp.scale.set(1.0, 0.25, 1); sp.position.y = 2.0; return sp;
+}
+function stickman() {
+  const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({color: 0x26262a});
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), m); head.position.y = 1.62; g.add(head);
+  const limb = (x0, y0, x1, y1) => { const dx = x1 - x0, dy = y1 - y0, c = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, Math.hypot(dx, dy), 6), m); c.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); c.rotation.z = Math.atan2(-dx, dy); g.add(c); };
+  limb(0, 1.5, 0, 0.92); limb(0, 1.4, -0.3, 1.0); limb(0, 1.4, 0.3, 1.0); limb(0, 0.92, -0.16, 0); limb(0, 0.92, 0.16, 0);
+  return g;
+}
+const updateOnline = () => { $('online').textContent = 'Online: ' + (Object.keys(others).length + 1); };
+function dropAvatar(i) { const o = others[i]; if (o) { scene.remove(o.root); delete others[i]; updateOnline(); } }
+function seeAvatar(i, nm, x, z, yw, via) {
+  if (via === 'relay' && (gone[i] || 0) > performance.now()) return;
+  let o = others[i];
+  if (!o) {
+    if (Object.keys(others).length >= MAXPEERS) return;
+    const root = new THREE.Group(), body = stickman(), tag = nameTag(nm); root.add(body); root.add(tag); root.position.set(x, 0, z); body.rotation.y = yw; scene.add(root);
+    o = others[i] = {root, body, tag, name: nm, tx: x, tz: z, ty: yw}; updateOnline();
+  } else if (o.name !== nm) { o.root.remove(o.tag); o.tag.material.map.dispose(); o.tag = nameTag(nm); o.root.add(o.tag); o.name = nm; }
+  o.tx = x; o.tz = z; o.ty = yw; o.seen = performance.now(); o.via = via;
+}
+const okMsg = d => d && typeof d === 'object' && [+d.x, +d.z, +d.y].every(isFinite) && Math.abs(+d.x) < 500 && Math.abs(+d.z) < 500;   // messages from others are never trusted
+const idOf = d => String(d.i || '').slice(0, 12), nameOf = d => String(d.n || 'Guest').slice(0, 16);
+function onPos(d, ctx) {                         // a visitor we are connected to directly
+  if (!okMsg(d)) return; const i = idOf(d); if (!i || i === myId) return;
+  direct[ctx.peerId] = i; seeAvatar(i, nameOf(d), +d.x, +d.z, +d.y, 'direct');
+}
+function onRel(list) {                           // visitors a neighbour can see but we are not connected to: we show them too
+  if (!Array.isArray(list)) return;
+  list.slice(0, 16).forEach(d => { if (!okMsg(d)) return; const i = idOf(d); if (!i || i === myId || Object.values(direct).includes(i)) return; seeAvatar(i, nameOf(d), +d.x, +d.z, +d.y, 'relay'); });
+}
+function animateOthers(dt) {
+  const k = Math.min(1, dt * 8);
+  Object.keys(others).forEach(id => {
+    const o = others[id], p = o.root.position; p.x += (o.tx - p.x) * k; p.z += (o.tz - p.z) * k;
+    const dy = ((o.ty - o.body.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI; o.body.rotation.y += dy * k;
+  });
+}
+function startNet() {
+  if (EXHIBITION.online === false || netSend) return;
+  myName = ($('myName').value || '').trim().slice(0, 16) || 'Guest'; try { localStorage.setItem('gallery-name', myName); } catch (e) {}
+  const sc = document.createElement('script'); sc.src = 'net.js';
+  sc.onerror = () => console.warn('net.js was not found, so online mode is off.');
+  sc.onload = () => {
+    try {
+      const cfg = {appId: 'gallery:' + location.host + location.pathname.replace(/[^/]*$/, ''), identity: 'none'};
+      if (EXHIBITION.trackers) cfg.relayConfig = {urls: EXHIBITION.trackers};
+      const room = Trystero.joinRoom(cfg, preview ? 'preview' : SHOW ? CLOUD.room : 'main'), pos = room.makeAction('pos'), rel = room.makeAction('rel');
+      const msg = () => ({i: myId, n: myName, x: +cam.position.x.toFixed(2), z: +cam.position.z.toFixed(2), y: +yaw.toFixed(2)});
+      netSend = d => pos.send(d); relSend = d => rel.send(d);
+      pos.onMessage(onPos); rel.onMessage(onRel);
+      room.onPeerJoin(c => { pos.send(msg(), {target: c.peerId}).catch(() => {}); });
+      room.onPeerLeave(c => { const i = direct[c.peerId]; delete direct[c.peerId]; if (i) { gone[i] = performance.now() + 15000; dropAvatar(i); } });
+      $('online').hidden = false; updateOnline();
+      let lastKey = '', lastAt = 0;
+      setInterval(() => {                        // my position: a few times a second when moving, once a second when still
+        const m = msg(), key = m.x + ',' + m.z + ',' + m.y, now = performance.now();
+        if (key === lastKey && now - lastAt < 1000) return; lastKey = key; lastAt = now; netSend(m).catch(() => {});
+      }, 150);
+      setInterval(() => {                        // once a second: tell neighbours who I can see, and forget visitors who went quiet
+        const now = performance.now(); Object.keys(others).forEach(i => { if (now - others[i].seen > 12000) dropAvatar(i); });
+        const ids = Object.keys(others).filter(i => others[i].via === 'direct'); if (ids.length) relSend(ids.map(i => ({i, n: others[i].name, x: others[i].tx, z: others[i].tz, y: others[i].ty}))).catch(() => {});
+      }, 1000);
+    } catch (e) { console.warn('Online mode is not available:', e); }
+  };
+  document.head.appendChild(sc);
+}
+
+// ---- Movement and render loop -------------------------------------------------
+const PR = 0.35;   // visitor radius
+function blocked(x, z) { return obstacles.some(o => x > o.x0 - PR && x < o.x1 + PR && z > o.z0 - PR && z < o.z1 + PR); }
+function tryMove(dx, dz) {
+  const x = cam.position.x + dx, z = cam.position.z + dz;
+  if (!blocked(x, z)) { cam.position.x = x; cam.position.z = z; }
+}
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  watchFps();
+  spinners.forEach(o => { o.rotation.y += dt * 0.5; });
+  animateOthers(dt);
+  if (!infoOpen && $('start').hidden) {
+    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 1.8 * dt;
+    const sp = 3 * dt * (keys.ShiftLeft || keys.ShiftRight ? 1.8 : 1);
+    tryMove((-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, 0);
+    tryMove(0, (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp);
+  }
+  cam.rotation.set(pitch, yaw, 0);
+  if (ROOMS.length > nLamps) placeLamps();
+  hud();
+  audioUpdate();
+  videoUpdate();
+  renderer.render(scene, cam);
+}
+function resize() { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+$('go').disabled = false; $('go').textContent = 'Enter the gallery';
+if (autoLvl === 'low' && pref === 'auto') { $('liteNote').innerHTML = 'This device looks slow. <a href="lite.html">Open the simple version</a> if the gallery feels choppy.'; }
+$('liteNote').querySelector('a').href = 'lite.html' + location.search;     // keeps ?preview=1, so a draft stays a draft
+addEventListener('resize', resize); resize(); loop();
+}
+</script>
+</body>
+</html>

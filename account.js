@@ -12,7 +12,8 @@ function explain(e) {
   if (/slug_check/.test(m)) return 'The link name can only have small letters, numbers and dashes, and needs 3 to 60 characters.';
   if (/row-level security.*"works"/i.test(m)) return 'You have reached the number of works one account can have.';
   if (/row-level security/i.test(m)) return 'You have reached the number of exhibitions one account can have.';
-  if (/^PGRST20/.test(e.code)) return 'The database needs an update: run supabase/schema.sql again in Supabase.';
+  if (/guests_email_check/.test(m)) return 'One of the invited email addresses is not complete. Put each address on its own line.';
+  if (/^(PGRST20|42703|42P01)/.test(e.code)) return 'The database needs an update: run supabase/schema.sql again in Supabase.';
   return m;
 }
 // Runs a button's work, with the button switched off meanwhile, and shows what went wrong

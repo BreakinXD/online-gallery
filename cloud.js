@@ -1,5 +1,5 @@
-// Opens a published exhibition (index.html?show=its-link) and keeps drafts of different exhibitions apart.
-// Used by index.html, lite.html and editor.html. Written in old-style JavaScript, because lite.html runs on very old browsers.
+// Lists the published galleries, opens one of them (gallery.html?show=its-link) and keeps drafts of different exhibitions apart.
+// Used by all pages. Written in old-style JavaScript, because index.html and lite.html run on very old browsers.
 var CLOUD = (function () {
   'use strict';
   function param(n) {
@@ -10,7 +10,26 @@ var CLOUD = (function () {
   if (!/^[0-9a-f-]{36}$/.test(id)) id = '';
   var suffix = id ? ':' + id : '';
 
-  function post(path, body, done) {
+  // The account that is logged in on this browser. Pages for visitors only load the big account library when the login has to be renewed.
+  function session() {
+    try { return JSON.parse(localStorage.getItem('sb-' + base.replace(/^https?:\/\//, '').split(/[.:]/)[0] + '-auth-token')); } catch (e) { return null; }
+  }
+  function token(done) {                          // done(''): nobody is logged in
+    var s = session();
+    if (!s || !s.access_token) return done('');
+    if (s.expires_at > new Date().getTime() / 1000 + 60) return done(s.access_token);
+    function renew() {
+      try {
+        window.supabase.createClient(base, key, {auth: {autoRefreshToken: false, detectSessionInUrl: false}}).auth.getSession().then(function (r) {
+          done(r.data.session ? r.data.session.access_token : '');
+        }, function () { done(''); });
+      } catch (e) { done(''); }
+    }
+    if (window.supabase) return renew();
+    var x = document.createElement('script'); x.src = 'supabase.js'; x.onload = renew; x.onerror = function () { done(''); };
+    document.body.appendChild(x);
+  }
+  function post(path, body, who, done) {          // who: a token, or '' for any visitor
     var x = new XMLHttpRequest();
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
@@ -19,26 +38,30 @@ var CLOUD = (function () {
       done(ok ? null : new Error('Server answered ' + x.status), j);
     };
     x.open('POST', base + path, true);
-    x.setRequestHeader('Content-Type', 'application/json'); x.setRequestHeader('apikey', key); x.setRequestHeader('Authorization', 'Bearer ' + key);
+    x.setRequestHeader('Content-Type', 'application/json'); x.setRequestHeader('apikey', key); x.setRequestHeader('Authorization', 'Bearer ' + (who || key));
     x.send(JSON.stringify(body));
   }
   // The files are private, so each one needs a temporary address. Addresses are kept for a while, so the browser can reuse files it already has.
-  function addresses(show, done) {
-    var store = 'gallery-show:' + show.id, now = new Date().getTime(), old = {}, map = {}, ask = [], paths = {}, p;
+  function sign(store, names, who, done) {        // done(error, {name: address})
+    var now = new Date().getTime(), old = {}, map = {}, ask = [], i;
     try { old = JSON.parse(localStorage.getItem(store)) || {}; } catch (e) {}
     if (!(old.until > now + DAY * 1000 / 4)) old = {until: now + DAY * 1000, urls: {}};
-    for (p in show.files) if (Object.prototype.hasOwnProperty.call(show.files, p)) {
-      var name = show.id + '/' + show.files[p];
-      if (old.urls[name]) map[p] = old.urls[name]; else { if (!paths[name]) { paths[name] = []; ask.push(name); } paths[name].push(p); }
-    }
+    for (i = 0; i < names.length; i++) { if (old.urls[names[i]]) map[names[i]] = old.urls[names[i]]; else ask.push(names[i]); }
     if (!ask.length) return done(null, map);
-    post('/storage/v1/object/sign/exhibitions', {expiresIn: Math.floor((old.until - now) / 1000), paths: ask}, function (err, list) {
+    post('/storage/v1/object/sign/exhibitions', {expiresIn: Math.floor((old.until - now) / 1000), paths: ask}, who, function (err, list) {
       if (err) return done(err);
-      for (var i = 0; i < list.length; i++) if (list[i].signedURL && paths[list[i].path]) {
-        var u = base + '/storage/v1' + list[i].signedURL; old.urls[list[i].path] = u;
-        for (var k = 0; k < paths[list[i].path].length; k++) map[paths[list[i].path][k]] = u;
-      }
+      for (i = 0; i < list.length; i++) if (list[i].signedURL) map[list[i].path] = old.urls[list[i].path] = base + '/storage/v1' + list[i].signedURL;
       try { localStorage.setItem(store, JSON.stringify(old)); } catch (e) {}
+      done(null, map);
+    });
+  }
+  function addresses(show, who, done) {           // done(error, {file path in the exhibition: address})
+    var names = [], seen = {}, own = Object.prototype.hasOwnProperty, p, n;
+    for (p in show.files) if (own.call(show.files, p)) { n = show.id + '/' + show.files[p]; if (!seen[n]) { seen[n] = true; names.push(n); } }
+    sign('gallery-show:' + show.id, names, who, function (err, byName) {
+      if (err) return done(err);
+      var map = {};
+      for (p in show.files) if (own.call(show.files, p) && byName[show.id + '/' + show.files[p]]) map[p] = byName[show.id + '/' + show.files[p]];
       done(null, map);
     });
   }
@@ -46,21 +69,43 @@ var CLOUD = (function () {
   return {
     on: !!(base && key), url: base, key: key, show: param('show'), id: id, DAY: DAY, when: when,
     draftKey: 'gallery-draft' + suffix, dbName: 'gallery-editor' + suffix, filesKey: 'gallery-files' + suffix,
-    // done(message, data, files): message is a text for the visitor when there is nothing to walk through
+    loggedIn: function () { var s = session(); return !!(s && s.access_token); },
+    // The home screen. done(error, {main, list, more})
+    galleries: function (offset, done) { post('/rest/v1/rpc/list_galleries', {p_offset: offset}, '', done); },
+    // The private galleries this account is invited to, and its own. done(error, list)
+    privateGalleries: function (done) { token(function (t) { if (!t) return done(new Error('Not logged in')); post('/rest/v1/rpc/list_private_galleries', {}, t, done); }); },
+    // done({id of the gallery: address of its picture})
+    covers: function (cards, done) {
+      var names = [], i, secret = false;
+      for (i = 0; i < cards.length; i++) if (cards[i].cover) { names.push(cards[i].id + '/' + cards[i].cover); secret = secret || cards[i].secret; }
+      function go(t) { sign('gallery-covers', names, t, function (err, map) {
+        var out = {};
+        for (i = 0; !err && i < cards.length; i++) out[cards[i].id] = map[cards[i].id + '/' + cards[i].cover];
+        done(out);
+      }); }
+      if (secret) token(go); else go('');
+    },
+    // done(message, data, files, login): message is a text for the visitor when there is nothing to walk through. login: logging in may help
     load: function (slug, done) {
       var failed = 'The exhibition could not be loaded. Check your connection and reload the page.';
       if (!base || !key) return done('Online exhibitions are not set up on this site yet.');
-      post('/rest/v1/rpc/get_exhibition', {p_slug: slug}, function (err, s) {
+      function ask(who) { post('/rest/v1/rpc/get_exhibition', {p_slug: slug}, who, function (err, s) {
         if (err) return done(failed);
+        if (s && s.status === 'private') {
+          if (who) return done('This gallery is private, and the account you are logged in with is not invited. Ask the person who sent the link to invite your email address.');
+          return token(function (t) { if (t) ask(t); else done('This gallery is private. Log in with the email address that was invited.', null, null, true); });
+        }
         if (!s) return done('There is no exhibition at this address. Check the link, or ask the person who sent it.');
         if (s.status === 'soon') return done('"' + s.title + '" opens on ' + when(s.opens_at) + '.');
         if (s.status !== 'open') return done('"' + s.title + '" closed on ' + when(s.closes_at) + '.');
-        addresses(s, function (e2, map) {
+        CLOUD.room = 'show-' + s.id;              // where visitors of this exhibition meet. The id of a private one is only known to its guests
+        addresses(s, who, function (e2, map) {
           if (e2) return done(failed);
           if (s.data.exhibition) delete s.data.exhibition.trackers;      // a stranger's exhibition must not choose which servers visitors connect to
           done(null, s.data, map);
         });
-      });
+      }); }
+      ask('');
     }
   };
 })();

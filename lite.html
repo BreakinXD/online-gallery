@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (simple version)</title>
 <!-- The simple version of the gallery: no 3D, no music, only the works and their labels.
-     It reads the same exhibition.json as index.html. The code and styles are old-style on purpose,
+     It reads the same exhibition.json as gallery.html. The code and styles are old-style on purpose,
      so very old phones and computers can run them (no const, no arrow functions, no fetch, no CSS grid). -->
 <style>
 *{-webkit-box-sizing:border-box;box-sizing:border-box}
@@ -45,6 +45,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
   <p class="sub" id="exSub"></p>
   <div id="exIntro"></div>
   <p id="mode"></p>
+  <p><a href="index.html">All galleries</a></p>
   <ul class="rooms" id="toc"></ul>
   <p id="msg">Loading the exhibition...</p>
   <noscript><p>This page needs JavaScript to list the works. Please turn it on in your browser's settings.</p></noscript>
@@ -89,8 +90,10 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
       if (d && d.rooms) { $('draft').style.display = 'block'; loadFiles(function () { show(d); }); return; }
     }
     if (slug) {
-      CLOUD.load(slug, function (message, e, f) {
-        if (message) { $('mode').style.display = 'none'; $('msg').innerHTML = ''; $('msg').appendChild(document.createTextNode(message)); return; }
+      CLOUD.load(slug, function (message, e, f, login) {
+        if (message) {
+          if (login) { var l = add(add($('msg').parentNode, 'p'), 'a', '', 'Log in'); l.href = 'my.html'; l.onclick = function () { try { localStorage.setItem('gallery-next', 'lite.html?show=' + slug); } catch (e2) {} }; }
+          $('mode').style.display = 'none'; $('msg').innerHTML = ''; $('msg').appendChild(document.createTextNode(message)); return; }
         files = f; show(e);
       });
       return;
@@ -186,7 +189,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
   }
 
   var can3D = window.canRun3D ? canRun3D() : true;
-  if (can3D) { var go = add($('mode'), 'a', '', 'Walk through the exhibition in 3D'); go.href = 'index.html' + location.search; }
+  if (can3D) { var go = add($('mode'), 'a', '', 'Walk through the exhibition in 3D'); go.href = 'gallery.html' + location.search; }
   else $('mode').appendChild(document.createTextNode('This is the simple version, because this browser cannot show the 3D gallery.'));
   if (window.addEventListener) { addEventListener('scroll', lazy, false); addEventListener('resize', lazy, false); }
   load();

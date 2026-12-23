@@ -1,11 +1,11 @@
-// Checks and shrinks files before they are used. Used by editor.html and works.html.
+// Checks and shrinks files before they are used. Used by editor.html, works.html and my.html.
 'use strict';
 const kb = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 const slug = n => n.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'file';
 const extOf = n => (n.match(/\.([^.]+)$/) || [0, ''])[1].toLowerCase();
 const TYPES = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a: 'audio/mp4', wav: 'audio/wav', glb: 'model/gltf-binary'};
-async function resizeImage(file) {
-  const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+async function resizeImage(file, max = 1600) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, max / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
   const c = document.createElement('canvas'); c.width = w; c.height = h; const q = c.getContext('2d'); q.fillStyle = '#fff'; q.fillRect(0, 0, w, h); q.drawImage(bmp, 0, 0, w, h);
   return {w, h, blob: await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85))};
 }
