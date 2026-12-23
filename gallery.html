@@ -36,15 +36,32 @@ canvas{display:block;touch-action:none}
 #pad{display:none;position:fixed;left:16px;bottom:24px;z-index:2;flex-direction:column;gap:10px}
 #pad button{width:60px;height:60px;border:0;border-radius:50%;background:rgba(255,255,255,.75);font-size:22px;touch-action:none}
 @media (pointer:coarse){#pad{display:flex}}
-#room{position:fixed;left:16px;top:16px;z-index:1;padding:8px 14px;background:rgba(24,24,26,.65);color:#f1f1ee;font:400 17px/1.2 "Iowan Old Style",Palatino,Georgia,serif;pointer-events:none}
+#hud{position:fixed;left:16px;top:16px;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+#room{padding:8px 14px;background:rgba(24,24,26,.65);color:#f1f1ee;font:400 17px/1.2 "Iowan Old Style",Palatino,Georgia,serif}
 #map{position:fixed;right:16px;top:16px;z-index:1;background:rgba(24,24,26,.55);pointer-events:none}
 @media (pointer:coarse){#map{width:150px;height:auto}}
-#mute{position:fixed;left:16px;top:58px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
-#mute:hover{background:rgba(24,24,26,.85)}
-#mute:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#menuBtn{pointer-events:auto;min-height:32px;padding:5px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
+#menuBtn:hover{background:rgba(24,24,26,.85)}
+kbd{padding:1px 6px;border:1px solid;border-radius:3px;font:12px system-ui,sans-serif;opacity:.7}
+#menuBtn kbd{margin-right:7px}
+#menu{position:fixed;inset:0;z-index:4;display:flex;padding:16px;overflow:auto;background:rgba(24,24,26,.55)}
+#menu>div{width:min(360px,100%);margin:auto;padding:24px 26px;background:#f8f8f6;color:#1d1d1f;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#menu h2{margin:0 0 14px;font:400 28px/1.2 "Iowan Old Style",Palatino,Georgia,serif}
+#menuBack{display:block;width:100%;min-height:46px;margin:0 0 12px;border:0;background:#1d1d1f;color:#f8f8f6;font:16px system-ui,sans-serif;cursor:pointer}
+#menuBack:hover{background:#38383c}
+.row{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;padding:0;border:0;border-top:1px solid #e2e2de;background:none;color:inherit;font:16px system-ui,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
+#menuBack+.row{border-top:0}
+.row:hover{text-decoration:underline}
+.row[data-key]::after{content:attr(data-key);content:attr(data-key)/"";padding:1px 7px;border:1px solid #b9b9b4;border-radius:3px;color:#5b5b60;font-size:12px}
+#qual{padding:12px 0 14px;border-top:1px solid #e2e2de;font-size:16px}
+#qual div{display:flex;margin-top:8px}
+#qual button{flex:1 1 auto;min-height:40px;padding:0 6px;border:1px solid #b9b9b4;margin-left:-1px;background:none;color:inherit;font:14px system-ui,sans-serif;cursor:pointer}
+#qual button:first-child{margin-left:0}
+#qual button:hover{background:#e9e9e5}
+#qual button[aria-pressed=true]{background:#1d1d1f;border-color:#1d1d1f;color:#f8f8f6}
+#menuBtn:focus-visible,#menu :focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+@media (pointer:coarse){#menuBtn{min-height:44px;padding:5px 18px}#menuBtn kbd{display:none}.row[data-key]::after{display:none}}
 #room small{display:block;margin-top:4px;font:13px system-ui,sans-serif;opacity:.8}
-#online{position:fixed;left:16px;top:96px;z-index:1;padding:4px 10px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;cursor:pointer}
-#online:hover{background:rgba(24,24,26,.85)}
 #people{position:fixed;left:16px;top:16px;z-index:4;width:min(340px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;padding:20px 22px;background:#f8f8f6;color:#1d1d1f;font-size:15px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
 #people h2{margin:0 40px 4px 0;font:400 24px/1.2 "Iowan Old Style",Palatino,Georgia,serif}
 #people p{margin:0 0 12px;color:#5b5b60;font-size:14px;line-height:1.45}
@@ -67,7 +84,7 @@ canvas{display:block;touch-action:none}
 #look button{height:28px;padding:0 9px;border:1px solid rgba(128,128,128,.7);background:none;color:inherit;font:13px system-ui,sans-serif;cursor:pointer}
 #look button.c{width:28px;padding:0;border-radius:50%}
 #look button[aria-pressed=true]{outline:2px solid #4f93f0;outline-offset:2px}
-#look button:focus-visible,.pb:focus-visible,#pClose:focus-visible,#online:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#look button:focus-visible,.pb:focus-visible,#pClose:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 #start .nm{display:block;margin:0 0 18px;font-size:14px}
 #start .nm input{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;font-size:16px;border:0;background:#f1f1ee;color:#1d1d1f}
 #loadbar{height:4px;background:#4a4a4f;margin:0 0 6px}
@@ -75,17 +92,10 @@ canvas{display:block;touch-action:none}
 #loadTxt{font-size:13px;opacity:.8;margin:0 0 16px;min-height:18px}
 #go:disabled{opacity:.6;cursor:default}
 #topbar{position:fixed;left:0;top:0;height:3px;width:0;background:#6aa7ff;z-index:5;transition:width .2s;pointer-events:none}
-#qualHud{position:fixed;left:16px;top:126px;z-index:1;padding:4px 10px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;cursor:pointer}
-#qualHud:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 #toast{position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:4;max-width:90%;padding:8px 14px;background:rgba(24,24,26,.85);color:#fff;font:14px system-ui,sans-serif;pointer-events:none}
-#gbBtn{position:fixed;left:16px;top:156px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
-#gbBtn:hover{background:rgba(24,24,26,.85)}
-#gbBtn:focus-visible,#gbClose:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#gbClose:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 #book{position:fixed;right:0;top:0;bottom:0;z-index:4;width:min(440px,100%);padding:28px 26px;overflow:auto;-webkit-overflow-scrolling:touch;background:#f8f8f6;color:#1d1d1f;box-shadow:0 0 40px rgba(0,0,0,.35)}
 #gbClose{position:absolute;top:14px;right:14px;width:44px;height:44px;border:0;background:none;font-size:28px;line-height:1;cursor:pointer;color:#1d1d1f}
-#chatBtn{position:fixed;left:16px;top:156px;z-index:1;padding:6px 12px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:14px system-ui,sans-serif;cursor:pointer}
-#gbBtn:not([hidden])~#chatBtn{top:192px}
-#chatBtn:hover{background:rgba(24,24,26,.85)}
 #chatNew{position:fixed;left:16px;bottom:20px;z-index:1;width:min(360px,calc(100% - 32px));color:#fff;font:14px/1.4 system-ui,sans-serif;pointer-events:none}
 #chatNew p{width:fit-content;max-width:100%;margin:4px 0 0;padding:5px 10px;background:rgba(24,24,26,.78);overflow-wrap:anywhere}
 #chat{position:fixed;left:16px;bottom:16px;z-index:4;width:min(380px,calc(100% - 32px));height:min(440px,calc(100% - 32px));display:flex;flex-direction:column;padding:16px 18px;background:#f8f8f6;color:#1d1d1f;font-size:15px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
@@ -105,7 +115,7 @@ canvas{display:block;touch-action:none}
 #friends h3{margin:0 0 4px;font-size:15px}
 #friends .pb{margin:8px 4px 0 0}
 #invited{margin:0 0 14px;padding:10px 12px;background:#2a4d7c;font-size:15px;line-height:1.45}
-#chatBtn:focus-visible,#chat button:focus-visible,#chat input:focus-visible,#link:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
+#chat button:focus-visible,#chat input:focus-visible,#link:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 @media (pointer:coarse){#chatNew{bottom:174px}}
 #start .lite{font-size:14px;margin:18px 0 0;opacity:.85}
 #start .lite a{color:#8ec1ff;margin-right:14px}
@@ -113,12 +123,22 @@ canvas{display:block;touch-action:none}
 </head>
 <body>
 <div id="dot" hidden></div>
-<div id="room"><span id="rn"></span><small id="rnext"></small></div>
-<button id="mute" hidden>Music on</button>
-<button id="online" title="See who is here (O)" hidden></button>
-<button id="qualHud" title="Change the quality (Q)">Quality: Auto</button>
-<button id="gbBtn" hidden>Guestbook</button>
-<button id="chatBtn" title="Chat with the other visitors (T)" hidden>Chat</button>
+<div id="hud">
+  <div id="room"><span id="rn"></span><small id="rnext"></small></div>
+  <button id="menuBtn" hidden><kbd aria-hidden="true">Esc</kbd><span id="menuTxt">Menu</span></button>
+</div>
+<div id="menu" hidden role="dialog" aria-modal="true" aria-labelledby="menuTitle"><div>
+  <h2 id="menuTitle">Menu</h2>
+  <button id="menuBack">Back to the gallery</button>
+  <button class="row" id="chatBtn" data-key="/" hidden>Chat</button>
+  <button class="row" id="online" data-key="O" hidden></button>
+  <button class="row" id="gbBtn" data-key="G" hidden>Guestbook</button>
+  <button class="row" id="mute" data-key="N" hidden>Music on</button>
+  <button class="row" id="mapBtn" data-key="M">Map on</button>
+  <div id="qual" role="group" aria-labelledby="qualName"><span id="qualName">Quality</span>
+    <div><button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div></div>
+  <a class="row" href="index.html">Leave, see all galleries</a>
+</div></div>
 <div id="chatNew" aria-hidden="true"></div>
 <div id="topbar" hidden></div>
 <div id="talk" role="region" aria-label="Talk" hidden></div>
@@ -134,7 +154,8 @@ canvas{display:block;touch-action:none}
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery, O shows who is here, V hides or shows the other visitors, T opens the chat, L listens to a talk</li>
+    <li>Esc opens the menu: music, quality, map, guestbook, chat and who is here</li>
+    <li>/ opens the chat, V hides or shows the other visitors, L listens to a talk</li>
     <li>The blue dotted line on the map is a suggested path</li>
   </ul>
   <div id="who">
@@ -243,7 +264,7 @@ function showMessage(t, login) {
   links.className = 'lite'; box.append(links);
   if (login) link('Log in', 'my.html').onclick = () => { try { localStorage.setItem('gallery-next', 'gallery.html?show=' + SHOW + location.hash); } catch (e) {} };      // my.html sends them back here
   link('All galleries', 'index.html');
-  ['room', 'qualHud', 'map'].forEach(i => { document.getElementById(i).hidden = true; });
+  ['room', 'map'].forEach(i => { document.getElementById(i).hidden = true; });
 }
 loadData().then(startGallery);
 
@@ -425,12 +446,12 @@ function applyQuality() {
     scene.traverse(o => { [].concat(o.material || []).forEach(m => { m.needsUpdate = true; }); });
   }
   glows.forEach(g => { g.visible = q.glow; }); VR = q.vr; MAXPEERS = q.peers;
-  $('qualHud').textContent = 'Quality: ' + (pref === 'auto' ? 'Auto (' + cap(level) + ')' : cap(level));
+  document.querySelectorAll('#qual button').forEach(b => { const k = b.dataset.q; b.setAttribute('aria-pressed', k === pref); if (k === 'auto') b.textContent = pref === 'auto' ? 'Auto (' + cap(level) + ')' : 'Auto'; });
   resize();
 }
-function setPref(p) { pref = p; try { localStorage.setItem('gallery-quality', p); } catch (e) {} level = p === 'auto' ? autoLvl : p; applyQuality(); toast('Quality: ' + (p === 'auto' ? 'Auto, using ' + cap(level) : cap(p))); }
+function setPref(p) { pref = p; try { localStorage.setItem('gallery-quality', p); } catch (e) {} level = p === 'auto' ? autoLvl : p; applyQuality(); if ($('menu').hidden) toast('Quality: ' + (p === 'auto' ? 'Auto, using ' + cap(level) : cap(p))); }
 function cycleQuality() { const order = ['auto', 'low', 'medium', 'high']; setPref(order[(order.indexOf(pref) + 1) % order.length]); }
-$('qualHud').onclick = cycleQuality;
+document.querySelectorAll('#qual button').forEach(b => { b.onclick = () => setPref(b.dataset.q); });
 applyQuality();
 let fpsLast = 0, fpsN = 0, fpsT = 0, warm = 0;
 function watchFps() {                           // on Auto: if the gallery runs slowly for a few seconds, lower the quality one step
@@ -440,7 +461,7 @@ function watchFps() {                           // on Auto: if the gallery runs 
   fpsN++; fpsT += d;
   if (fpsT > 5000) {
     const fps = fpsN * 1000 / fpsT; fpsN = fpsT = 0;
-    if (fps < 24) { level = level === 'high' ? 'medium' : 'low'; applyQuality(); warm = 0; toast('Lowered the quality to ' + cap(level) + ' for smoother movement. Press Q to change it.'); }
+    if (fps < 24) { level = level === 'high' ? 'medium' : 'low'; applyQuality(); warm = 0; toast('Lowered the quality to ' + cap(level) + ' for smoother movement. You can change it in the menu.'); }
   }
 }
 
@@ -595,11 +616,32 @@ ROOMS.forEach(room => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') { closeBook(); closePeople(); closeChat(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openChat(); } if (e.code === 'KeyL' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && talk && $('start').hidden) { e.preventDefault(); talk.key(); } });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape' && !e.repeat) escape(); if (e.code === 'KeyM') toggleMap(); if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); if ((e.key === '/' || e.code === 'Slash' || e.code === 'KeyT') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openChat(); } if (e.code === 'KeyL' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && talk && $('start').hidden) { e.preventDefault(); talk.key(); } });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === cv; $('dot').hidden = !locked; });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === cv; $('dot').hidden = !locked; if (locked) return; if (!freed) { openMenu(); menuAt = performance.now(); } freed = false; });
+
+// ---- Menu. While the mouse is locked, the browser keeps Esc for itself and only lets go of the mouse, so losing the mouse without asking for it means Esc. ----
+let freed = false, menuAt = 0;
+function freeMouse() { if (document.pointerLockElement) { freed = true; document.exitPointerLock(); } }
+function closePanels() { const open = ['info', 'book', 'people', 'chat'].some(i => !$(i).hidden); closeInfo(); closeBook(); closePeople(); closeChat(); return open; }
+function escape() {
+  if (!$('start').hidden || document.pointerLockElement || !$('menu').hidden && performance.now() - menuAt < 300) return;      // some browsers send the key as well as letting go of the mouse
+  if (closePanels()) return;
+  if ($('menu').hidden) openMenu(); else { closeMenu(); lookHint(); }
+}
+function openMenu() {
+  if (!$('start').hidden) return;
+  freeMouse(); closePanels(); for (const k in keys) keys[k] = false;
+  $('menu').hidden = false; $('menuBack').focus();
+}
+function closeMenu() { if ($('menu').hidden) return; $('menu').hidden = true; if (document.activeElement) document.activeElement.blur(); }
+function lookHint() { setTimeout(() => { if (!locked && $('menu').hidden && matchMedia('(pointer:fine)').matches) toast('Click to look around with the mouse.'); }, 300); }
+function backToGallery() { closeMenu(); if (matchMedia('(pointer:fine)').matches) lockMouse(); lookHint(); }      // the browser may refuse the mouse right after Esc
+function toggleMap() { $('map').hidden = !$('map').hidden; $('mapBtn').textContent = $('map').hidden ? 'Map off' : 'Map on'; }
+$('menuBtn').onclick = openMenu; $('menuBack').onclick = backToGallery; $('mapBtn').onclick = toggleMap;
+$('menu').onclick = e => { if (e.target === $('menu')) backToGallery(); };
 
 cv.addEventListener('pointerdown', e => { drag = true; moved = 0; lx = e.clientX; ly = e.clientY; });
 addEventListener('pointermove', e => {
@@ -619,7 +661,7 @@ const ray = new THREE.Raycaster();
 function pick(x, y) { ray.setFromCamera({x, y}, cam); const h = ray.intersectObjects(picks)[0]; return h ? h.object.userData : null; }
 
 function openInfo(a) {
-  if (document.exitPointerLock) document.exitPointerLock();
+  freeMouse(); closeMenu();
   for (const k of ['title', 'artist', 'year', 'medium', 'desc', 'price', 'contact']) $(k).textContent = a[k];
   const won = /^winners\/(.+)$/.exec(a.img || ''), file = a.type === 'video' ? a.video : a.type === 'sculpture' ? a.model : a.img;      // like in lite.html
   $('report').hidden = !won && !SHOW;
@@ -633,17 +675,17 @@ $('close').addEventListener('click', closeInfo);
 let bookOpen = false;
 function openBook() {
   if ($('gbBtn').hidden || !$('start').hidden) return;
-  if (document.exitPointerLock) document.exitPointerLock();
+  freeMouse(); closeMenu();
   closeInfo(); closePeople(); closeChat(); for (const k in keys) keys[k] = false;
   $('book').hidden = false; bookOpen = true; $('gbClose').focus();
 }
-function closeBook() { if (!bookOpen) return; $('book').hidden = true; bookOpen = false; $('gbBtn').blur(); }
+function closeBook() { if (!bookOpen) return; $('book').hidden = true; bookOpen = false; if (document.activeElement) document.activeElement.blur(); }
 $('gbBtn').addEventListener('click', openBook);
 $('gbClose').addEventListener('click', closeBook);
 $('book').addEventListener('keydown', e => { if (e.code === 'Escape') closeBook(); e.stopPropagation(); });        // typing must not walk around or switch the music
 if (SHOW && CLOUD.showing) GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'gallery.html?show=' + SHOW + location.hash, ready: () => { $('gbBtn').hidden = false; },
   counted: n => { $('gbBtn').textContent = 'Guestbook' + (n ? ' (' + n + ')' : ''); }});
-$('go').addEventListener('click', () => { if (!nameOk()) return; $('start').hidden = true; startAudio(); startNet(); lockMouse(); if (talk) talk.entered(); });
+$('go').addEventListener('click', () => { if (!nameOk()) return; $('start').hidden = true; $('menuBtn').hidden = false; startAudio(); startNet(); lockMouse(); if (talk) talk.entered(); });
 
 document.querySelectorAll('#pad button').forEach(b => {
   const k = b.dataset.k;
@@ -846,10 +888,10 @@ $('lookRnd').onclick = () => setLook(VISITORS.randomLook());
 if (online) setLook(myLook); else $('who').hidden = $('lookHome').hidden = $('nameBad').hidden = true;
 
 function openPeople() {
-  if (!meeting) return; if (document.exitPointerLock) document.exitPointerLock();
+  if (!meeting) return; freeMouse(); closeMenu();
   closeBook(); closeInfo(); closeChat(); $('people').hidden = false; showPeople(); $('pClose').focus();
 }
-function closePeople() { if ($('people').hidden) return; $('people').hidden = true; $('online').blur(); }
+function closePeople() { if ($('people').hidden) return; $('people').hidden = true; if (document.activeElement) document.activeElement.blur(); }
 $('online').onclick = openPeople; $('pClose').onclick = closePeople;
 $('pLook').onclick = () => { const open = $('look').hidden; $('look').hidden = !open; $('pLook').setAttribute('aria-expanded', open); };
 function hideEveryone(on) { hideAll = on; drawOthers(); showPeople(); showChat(); toast(on ? 'Other visitors are hidden. Press V to see them again.' : 'You see the other visitors again.'); }
@@ -929,7 +971,7 @@ function showNew() {                             // while the chat is closed, ne
 }
 function showChat() {
   if (!chatHere || !meeting) return;
-  $('chatBtn').hidden = false; $('chatBtn').textContent = 'Chat' + (!chatOn ? ': off' : unread ? ' (' + unread + ')' : ''); showNew();
+  $('chatBtn').hidden = false; $('chatBtn').textContent = 'Chat' + (!chatOn ? ': off' : unread ? ' (' + unread + ')' : ''); $('menuTxt').textContent = 'Menu' + (chatOn && unread ? ' (' + unread + ' new)' : ''); showNew();
   if ($('chat').hidden) return;
   $('cNote').textContent = !chatOn ? 'The chat is off. You do not get any messages.' : hideAll ? 'You have hidden the other visitors, so you do not see their messages. Press V to see them again.'
     : meeting.code ? 'Everyone in this private room can read this.' : 'Everyone here can read this, and you may not know them. Do not share your full name, address, school or phone number.';
@@ -944,7 +986,7 @@ function showChat() {
   if (end) log.scrollTop = log.scrollHeight;
 }
 function openChat() {
-  if (!meeting || !chatHere) return; if (document.exitPointerLock) document.exitPointerLock();
+  if (!$('start').hidden || !chatHere) return; if (!meeting) return toast('The chat is still connecting. Try again in a moment.'); freeMouse(); closeMenu();
   closeBook(); closePeople(); closeInfo(); for (const k in keys) keys[k] = false;
   $('chat').hidden = false; unread = 0; showChat(); $('chatLog').scrollTop = 1e6; (chatOn ? $('chatText') : $('chatOnOff')).focus();
 }
@@ -960,7 +1002,7 @@ $('chatForm').onsubmit = async e => {
 
 // ---- Talks: only in exhibitions that were published online (talks.js) ----
 let talk = null, speaker = null;                 // speaker: where the person who gives the talk stands. Everyone who listens sees them, whichever group they are in
-if (SHOW && CLOUD.showing) talk = TALKS.visit({id: CLOUD.showing, page: 'gallery.html?show=' + SHOW + location.hash, inside: () => $('start').hidden, toast, free: () => { if (document.exitPointerLock) document.exitPointerLock(); },
+if (SHOW && CLOUD.showing) talk = TALKS.visit({id: CLOUD.showing, page: 'gallery.html?show=' + SHOW + location.hash, inside: () => $('start').hidden, toast, free: () => { freeMouse(); closeMenu(); },
   name: () => meeting ? meeting.label : $('myName').value, me: () => ({i: meeting ? meeting.id : '', l: myLook, x: +cam.position.x.toFixed(2), z: +cam.position.z.toFixed(2), y: +yaw.toFixed(2)}),
   quiet: q => { quiet = q; if (master) setMusic(musicOn); },
   figure: f => { const was = speaker; speaker = f; if (!was !== !f) drawOthers(); else if (f && figures.speaker) figures.speaker.v = Object.assign({}, f, {id: 'speaker'}); },
@@ -1039,7 +1081,7 @@ function loop() {
   watchFps();
   spinners.forEach(o => { o.rotation.y += dt * 0.5; });
   animateOthers(dt);
-  if (!infoOpen && !bookOpen && $('start').hidden) {
+  if (!infoOpen && !bookOpen && $('menu').hidden && $('start').hidden) {
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
     yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 1.8 * dt;

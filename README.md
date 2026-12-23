@@ -37,10 +37,11 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 ## Controls
 
 - W A S D: walk (Shift to walk faster). Mouse: look around. Touch screens: drag to look, use the buttons to walk.
-- Click a work: open its label. Esc: close it and release the mouse.
-- M: show or hide the map. N: turn the music off and on.
+- Esc: open the menu (chat, who is here, guestbook, music, map, quality), or close what is open. On a touch screen, use the **Menu** button.
+- Click a work: open its label.
+- M: show or hide the map. N: turn the music off and on. Q: change the quality. G: open the guestbook.
 - O: see who is here, hide someone, or change your look. V: hide or show all other visitors.
-- T: chat with the other visitors. Esc closes the chat.
+- / (or T): chat with the other visitors. Esc closes the chat.
 - L: listen to a talk, or free the mouse to use its buttons.
 
 ## Using the editor
@@ -71,7 +72,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 ## Quality and loading
 
 - A loading bar shows how many images and models have loaded, on the start screen and as a thin line at the top of the screen afterwards. The Enter button is ready as soon as the rooms are built, and pictures appear as they arrive.
-- **Quality** is Low, Medium or High, and the button in the top-left corner (or the **Q** key) switches between Auto, Low, Medium and High. The choice is remembered.
+- **Quality** is Low, Medium or High, chosen in the menu (Esc), or with the **Q** key, which switches between Auto, Low, Medium and High. The choice is remembered.
 - **Auto** picks a level from the device (memory, processor cores, phone or computer, and the graphics chip), and a computer that only renders in software starts on Low. If the gallery then runs slowly for a few seconds, it lowers the quality by one step and says so.
 - What changes: sharpness (render size), the number of real lights (4, 2 or 1), the glow behind spotlights, how close you must be for a video to play, how many other visitors are drawn, nearest first (19, 14 or 8), and how far you can see.
 - You can share a link with a quality built in, for example `gallery.html?quality=low`.
@@ -88,17 +89,17 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 
 ## Online visitors
 
-When visitors enter, they type a name and choose a look (skin, hair, clothes, colours, and glasses, a beret or a scarf). Everyone who is in the gallery at the same time appears to the others as a walking figure with their name above the head. The **Online** button in the top-left corner shows how many people are here and opens the list. In the editor, the Exhibition section has a switch to turn this off.
+When visitors enter, they type a name and choose a look (skin, hair, clothes, colours, and glasses, a beret or a scarf). Everyone who is in the gallery at the same time appears to the others as a walking figure with their name above the head. **Online** in the menu (Esc) shows how many people are here and opens the list. In the editor, the Exhibition section has a switch to turn this off.
 
 - It needs no server: visitors connect directly to each other (peer to peer) and find each other through free public trackers. `net.js` is the Trystero library (MIT licence) bundled into one file.
 - **Groups of 20:** up to 20 people share a gallery. When it is full, the next visitor starts group 2 and is told so. Nobody is kept out, but people in different groups do not see each other. Without a server the limit is approximate: if many people arrive in the same seconds, a group can end up one or two over or under. The number is `LIMIT` at the top of `visitors.js`.
 - **Names are checked** before entering, and again by everyone who receives them: 2 to 16 characters, letters of any alphabet, no insults (an English list), and no names like Admin, Owner or Jury. A name that fails is shown as Guest. If two people use the same name, the later one gets a number, like Ana (2). Names are not reserved for an account, so a person can use your name when you are not there.
 - **Hiding:** in the list you can hide one person or everyone. It changes only what you see. A person who reloads the page counts as new.
 - Visitors pass on who they can see, so everyone sees everyone even when some connections fail. People you only see through others move a little less smoothly.
-- **Chat:** press **Chat** (or T). Everyone in the same group can read a message. Messages go from browser to browser and are not saved, so newcomers do not see earlier ones. The editor has a switch to turn the chat off for an exhibition, and every visitor can turn it off for themselves.
+- **Chat:** press **/** (or **Chat** in the menu). Everyone in the same group can read a message. Messages go from browser to browser and are not saved, so newcomers do not see earlier ones. The editor has a switch to turn the chat off for an exhibition, and every visitor can turn it off for themselves.
 - **Chat safety:** hiding a person also hides their messages, the earlier ones too. Links, email addresses and phone numbers are refused, except in private rooms. Insults become `***` (an English list, which will miss some). A person can send about 4 messages at once and then one every 3 seconds, and everyone's browser ignores people who send more. Messages are signed, so nobody can change them on the way or write as another visitor who is there.
 - **What the chat cannot do:** without a server nobody can be thrown out or banned, not even by the gallery owner, and nobody checks the messages. A person who reloads the page counts as new.
-- **Inviting friends:** press **Online** and copy the invite link. It leads to the same group of 20. If that group is full, the friend lands in the next one and is told so.
+- **Inviting friends:** open the menu, press **Online** and copy the invite link. It leads to the same group of 20. If that group is full, the friend lands in the next one and is told so.
 - **Private rooms:** **Start a private room** there, or **Visit with friends only** on the start screen, makes a room with a secret link. Only people who have the link can come in. It is the same exhibition, without the other visitors. Anyone who gets the link can use it, so start a new room if it reached the wrong person. This is not the same as a private gallery, which decides who can see the exhibition at all.
 - Preview mode has its own separate room, so your private tests never show up in the public gallery.
 - Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), someone with technical skills can still send false visitors, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
