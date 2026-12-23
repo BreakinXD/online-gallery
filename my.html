@@ -4,11 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My exhibitions</title>
-<link rel="stylesheet" href="account.css?v=5">
+<link rel="stylesheet" href="account.css?v=8">
+<style>
+.sizes{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:20px 12px;margin:16px 0 4px}
+.sizes b{display:block;font-size:17px}
+.sizes .small{display:block;margin:4px 0 10px}
+.person{display:block}
+.person .bar{margin-top:8px;align-items:end}
+.person label{margin:0}
+.person select,.person input{width:auto;height:42px}
+#sizeForm h3{font-size:16px;margin:20px 0 6px}
+#sizeForm .four{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:0 12px;align-items:end}
+</style>
 </head>
 <body>
 <main>
-  <div class="bar head"><h1>My exhibitions</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="works.html">My works</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
+  <div class="bar head"><h1>My exhibitions</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="works.html">My works</a><a href="compete.html">Competition</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
   <p id="msg" role="status">Loading...</p>
 
   <form class="panel" id="login" hidden>
@@ -17,7 +28,7 @@
     <label>Password (at least 8 characters) <input id="pw" type="password" autocomplete="current-password" minlength="8" required></label>
     <div class="bar"><button class="primary" id="in">Log in</button><button type="button" id="up">Create account</button></div>
     <button type="button" class="plain" id="forgot">I forgot my password</button>
-    <p class="small" style="margin:8px 0 0"><a href="privacy.html">Privacy</a>: what we keep and why</p>
+    <p class="small" style="margin:8px 0 0"><a href="privacy.html">Privacy</a>: what we keep and why. <a href="rules.html">Upload rules</a></p>
   </form>
 
   <form class="panel" id="reset" hidden>
@@ -27,21 +38,39 @@
 
   <div id="mine" hidden>
     <div class="bar" style="margin-bottom:16px"><button class="primary" id="add">New exhibition</button><span class="small" id="space"></span></div>
-    <p class="small" id="ask" hidden>You can make exhibitions here, and only you see them. To publish one, for everyone or only for people you invite, your account needs approval from the gallery. <button id="askBtn">Ask to publish</button><b id="asked">You asked, and are waiting for an answer.</b></p>
+    <p class="small" id="planNow" hidden></p>
+    <section class="panel" id="ask" hidden>
+      <h2 id="askTitle">Publish your exhibitions</h2>
+      <p class="small" id="askText"></p>
+      <b id="asked"></b>
+      <div class="sizes" id="sizes"></div>
+      <button id="askBtn">Ask to publish</button>
+    </section>
+    <p id="toReport" hidden><a href="reports.html">Reports</a> <span></span></p>
     <div id="list"></div>
     <section class="panel wide" id="people" hidden>
       <h2>People</h2>
-      <p class="small">Everyone with an account can make private drafts and send you works. Only people you approve here can publish exhibitions.</p>
+      <p class="small">Everyone with an account can make private drafts and send you works. Only people you approve here can publish exhibitions. The size sets how large their galleries can be. After the last day their galleries go offline and their drafts stay.</p>
       <div id="peopleList"></div>
+    </section>
+    <section class="panel wide" id="sizeBox" hidden>
+      <h2>Gallery sizes</h2>
+      <p class="small">What each size allows. New numbers count from the next time someone publishes, and galleries that are online stay as they are.</p>
+      <p class="small">Payments are not connected yet. The prices are a note for you, and nobody else can see them.</p>
+      <details><summary>Change sizes and prices</summary>
+        <form id="sizeForm"><div id="sizeRows"></div><button id="saveSizes" style="margin-top:8px">Save sizes</button></form>
+      </details>
     </section>
   </div>
 </main>
 
-<script src="config.js?v=5"></script>
-<script src="cloud.js?v=5"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script src="guestbook.js?v=8"></script>
+<script src="talks.js?v=8"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=5"></script>
-<script src="account.js?v=5"></script>
+<script src="files.js?v=8"></script>
+<script src="account.js?v=8"></script>
 <script>
 'use strict';
 const linkOf = slug => new URL('gallery.html?show=' + slug, here).href;
@@ -72,6 +101,8 @@ $('reset').onsubmit = e => {
   run($('reset').querySelector('button'), async () => { must(await sb.auth.updateUser({password: $('pw2').value})); recovering = false; await view(user); say('Your new password is saved.'); });
 };
 
+let plans = null;                               // the gallery sizes and which one this account has, see gallery_plans in schema.sql. null: the database has none yet
+let hiddenNow = [];                              // what the gallery owner has hidden of this person's galleries, see my_hidden in schema.sql
 let user = null, recovering = false, invited = '', status = 'yes';          // status: may this account publish? owner, yes, asked or no. invited: the exhibition that just started taking works
 async function view(u) {
   user = u;
@@ -83,19 +114,24 @@ async function view(u) {
   const open = toOpen();
   if (open) { location.replace('editor.html?id=' + open); return; }
   let next = ''; try { next = localStorage.getItem('gallery-next') || ''; localStorage.removeItem('gallery-next'); } catch (e) {}       // another page sent this person here to log in
-  if (/^(works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60})$/.test(next)) { location.replace(next); return; }
+  if (/^(compete\.html|works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60}(#(friends=[a-z2-9]{20}|group=\d{1,2}))?|reports\.html|report\.html\?[\w=&%.+~*!'()-]{1,900})$/.test(next)) { location.replace(next); return; }
   try { await list(); say(''); } catch (e) { say(explain(e), true); }
 }
 
 // ---- Exhibitions ----
 async function list() {
-  const [rows, pubs, used, lim, may, inv, sent, guests] = (await Promise.all([
+  const sizes = await sb.rpc('gallery_plans'); plans = sizes.error ? null : sizes.data;
+  const [rows, pubs, used, base, may, inv, sent, guests] = (await Promise.all([
     sb.from('exhibitions').select('id,title,updated_at').order('updated_at', {ascending: false}),
     sb.from('publications').select('exhibition_id,slug,opens_at,closes_at,published_at,private,is_main,host,cover').order('published_at', {ascending: false}),
     sb.rpc('my_storage'), sb.from('limits').select('max_exhibitions,max_bytes').single(),
     sb.rpc('publishing_status'), sb.from('invitations').select('exhibition_id,code'), sb.from('submissions').select('exhibition_id').eq('status', 'sent'), sb.from('guests').select('exhibition_id,email').order('email')])).map(must);
-  status = may;
-  $('ask').hidden = status !== 'no' && status !== 'asked'; $('askBtn').hidden = status === 'asked'; $('asked').hidden = status !== 'asked';
+  const [away, reports] = await Promise.all([sb.rpc('my_hidden'), may === 'owner' ? sb.rpc('count_reports') : {error: true}]);       // errors only mean that the database has no reports yet
+  hiddenNow = away.data || [];
+  $('toReport').hidden = !!reports.error;
+  if (!reports.error) $('toReport').querySelector('span').textContent = reports.data ? '(' + many(reports.data, 'thing') + ' to look at)' : '(nothing to look at)';
+  status = may; const lim = plans || base;
+  drawSizes();
   $('space').textContent = rows.length + ' of ' + lim.max_exhibitions + ' exhibitions, ' + Math.round(used / 1e6) + ' of ' + Math.round(lim.max_bytes / 1e6) + ' MB used';
   $('add').disabled = rows.length >= lim.max_exhibitions;
   const host = (pubs.find(p => p.host) || {host: ''}).host;                 // the name used last time
@@ -103,22 +139,71 @@ async function list() {
   if (!rows.length) $('list').append(make('p', {className: 'panel', textContent: 'You have no exhibitions yet. Start a new one, or open the editor and save a copy of this website\'s exhibition online.'}));
   await listPeople();
 }
+const many = (n, one, more) => n + ' ' + (n === 1 ? one : more || one + 's');
+const sizeText = l => ['Up to ' + many(l.rooms, 'room'), l.floor_m2 + ' m² of floor', many(l.works, 'work'), (l.galleries === 1 ? '1 gallery' : l.galleries + ' galleries') + ' online', l.megabytes + ' MB of files'];
+const lastDay = t => new Date(new Date(t) - 1).toLocaleDateString([], {dateStyle: 'long'});        // a size ends at midnight after its last day
+function drawSizes() {
+  const all = plans ? plans.plans : [], mine = all.find(l => l.id === plans.mine), over = plans && plans.until && new Date(plans.until) <= new Date(), waiting = status === 'asked' || (plans && plans.asked);
+  $('planNow').hidden = !mine;
+  if (mine) $('planNow').textContent = 'Your size is ' + mine.name + (plans.until ? ', until ' + lastDay(plans.until) : '') + '. ' + sizeText(mine).slice(0, 4).join(', ') + '.';
+  $('ask').hidden = !(status === 'no' || status === 'asked' || mine);
+  $('list')[mine ? 'after' : 'before']($('ask'));              // people who have a size look for their exhibitions first
+  $('askTitle').textContent = mine ? 'Another size' : 'Publish your exhibitions';
+  $('askText').textContent = mine ? 'Need more room, or less? Ask the gallery for another size.' : over ? 'Your time ended on ' + lastDay(plans.until) + ', so your galleries are offline. Your drafts are still here. Ask the gallery to continue.' :
+    'You can make exhibitions here, and only you see them. To publish, for everyone or only for people you invite, ' + (all.length ? 'choose a size. The gallery then approves your account.' : 'your account needs approval from the gallery.');
+  const wanted = all.find(l => l.id === plans.asked);
+  $('asked').hidden = !waiting; $('asked').textContent = 'You asked' + (wanted ? ' for ' + wanted.name : '') + ', and are waiting for an answer.';
+  $('askBtn').hidden = !!all.length || waiting;
+  $('sizes').hidden = !all.length;
+  $('sizes').replaceChildren(...all.filter(l => l !== mine).map(l => {
+    const lines = make('span', {className: 'small'}), b = make('button', {textContent: 'Ask for ' + l.name, disabled: l === wanted});
+    sizeText(l).forEach((t, i) => lines.append(...(i ? [make('br')] : []), t));
+    b.onclick = () => ask(b, l.id);
+    return make('div', {}, make('b', {textContent: l.name}), lines, b);
+  }));
+}
+function ask(b, id) { return run(b, async () => { must(await sb.rpc('ask_to_publish', id ? {p_plan: id} : {})); await list(); say('The gallery can now see that you want to publish.'); }); }
+const SIZE_FIELDS = {galleries: 'Galleries online', rooms: 'Rooms per gallery', floor_m2: 'Floor per gallery, in m²', works: 'Works per gallery', exhibitions: 'Exhibitions with drafts', megabytes: 'Files, in MB', price: 'Price per month'};
+function drawSizeForm() {
+  $('sizeBox').hidden = !plans; if (!plans) return;
+  $('sizeRows').replaceChildren(...plans.plans.map(l => make('div', {}, make('h3', {textContent: l.name}), make('div', {className: 'four'},
+    ...Object.entries(SIZE_FIELDS).map(([k, t]) => { const i = make('input', {type: 'number', min: k === 'price' ? '0' : '1', step: k === 'price' ? '0.01' : '1', required: k !== 'price', value: l[k] === undefined ? '' : l[k]}); i.dataset.key = k; i.dataset.id = l.id; return make('label', {}, t + (k === 'price' ? ', in ' + l.currency : ''), i); })))));
+}
+$('sizeForm').onsubmit = e => {
+  e.preventDefault();
+  run($('saveSizes'), async () => {
+    const next = plans.plans.map(l => ({...l}));
+    $('sizeRows').querySelectorAll('input').forEach(i => { next.find(l => l.id === i.dataset.id)[i.dataset.key] = i.value === '' ? null : +i.value; });
+    must(await sb.rpc('set_plans', {p_plans: next})); await list(); say('Saved the gallery sizes.');
+  });
+};
 async function listPeople() {
-  $('people').hidden = status !== 'owner'; if (status !== 'owner') return;
+  $('people').hidden = status !== 'owner'; $('sizeBox').hidden = true; if (status !== 'owner') return;
+  drawSizeForm();
   const all = must(await sb.rpc('list_people'));
   $('peopleList').replaceChildren(...all.map(p => {
-    const b = make('button', {textContent: p.approved ? 'Remove approval' : 'Approve', className: p.approved ? '' : 'primary'});
-    b.onclick = () => run(b, async () => {
-      if (p.approved && !confirm('Remove the approval of ' + p.email + '?' + (+p.on_show ? ' Their published exhibitions go offline.' : ''))) return;
-      must(await sb.rpc('set_publisher', {p_user: p.id, p_approved: !p.approved})); await listPeople();
-      say(p.approved ? p.email + ' can no longer publish.' : p.email + ' can publish now.');
+    const ended = p.approved && p.plan_until && new Date(p.plan_until) <= new Date(), names = plans ? plans.plans : [], name = id => (names.find(l => l.id === id) || {name: id}).name;
+    const size = make('select', {}, ...names.map(l => make('option', {value: l.id, textContent: l.name})), make('option', {value: '', textContent: 'No limits'}));
+    size.value = p.asked_plan || (p.approved ? p.plan || '' : names.length ? names[0].id : '');
+    const until = make('input', {type: 'date', value: p.plan_until && !ended ? toField(new Date(p.plan_until) - 1).slice(0, 10) : ''});
+    const save = make('button', {textContent: p.approved ? 'Save' : 'Approve', className: 'primary'}), stop = make('button', {textContent: 'Remove approval'});
+    save.onclick = () => run(save, async () => {
+      const [y, m, d] = until.value.split('-').map(Number);
+      must(await sb.rpc('set_publisher', {p_user: p.id, p_approved: true, ...(plans ? {p_plan: size.value || null, p_until: until.value ? new Date(y, m - 1, d + 1).toISOString() : null} : {})})); await listPeople();
+      say(p.email + ' can publish now' + (size.value ? ', with the size ' + name(size.value) : '') + (until.value ? ', until ' + lastDay(new Date(y, m - 1, d + 1)) : '') + '.');
     });
-    const about = p.approved ? 'Can publish, ' + p.on_show + ' published' : p.asked_at ? 'Asked to publish on ' + CLOUD.when(p.asked_at) : 'Private drafts only';
-    return make('div', {className: 'bar row'}, make('span', {}, p.email, make('br'), make('span', {className: 'small', textContent: about})), b);
+    stop.onclick = () => run(stop, async () => {
+      if (!confirm('Remove the approval of ' + p.email + '?' + (+p.on_show ? ' Their published exhibitions go offline.' : ''))) return;
+      must(await sb.rpc('set_publisher', {p_user: p.id, p_approved: false})); await listPeople(); say(p.email + ' can no longer publish.');
+    });
+    const about = [p.approved ? (ended ? 'Ended on ' + lastDay(p.plan_until) + ', galleries offline' : 'Can publish, ' + (p.plan ? 'size ' + name(p.plan) : 'no limits') + (p.plan_until ? ', until ' + lastDay(p.plan_until) : '')) + '. ' + p.on_show + ' published' : p.asked_at ? '' : 'Private drafts only',
+      p.asked_at ? 'Asked to publish' + (p.asked_plan ? ' with the size ' + name(p.asked_plan) : '') + ' on ' + CLOUD.when(p.asked_at) : '', p.too_big && !ended ? 'Has more online than this size allows. It stays, but cannot be updated until it fits' : ''].filter(Boolean).join('. ');
+    return make('div', {className: 'row person'}, make('span', {}, p.email, make('br'), make('span', {className: 'small', textContent: about})),
+      make('div', {className: 'bar'}, ...(plans ? [make('label', {}, 'Size', size), make('label', {}, 'Last day (empty: no end)', until)] : []), ...(!p.approved || plans ? [save] : []), ...(p.approved ? [stop] : [])));
   }));
   if (!all.length) $('peopleList').append(make('p', {className: 'small', textContent: 'Nobody else has an account yet.'}));
 }
-$('askBtn').onclick = () => run($('askBtn'), async () => { must(await sb.rpc('ask_to_publish')); await list(); say('The gallery can now see that you want to publish.'); });
+$('askBtn').onclick = () => ask($('askBtn'));
 function stateText(r, p) {
   if (!p) return 'Draft, only you can see it';
   if (status === 'no' || status === 'asked') return 'Offline, because your account is not approved to publish at the moment';
@@ -133,7 +218,7 @@ const fromField = v => v ? new Date(v).toISOString() : null;
 const pictures = {};                            // exhibition -> its pictures and their stored files, for choosing the one on the home screen
 async function loadPictures(id) {
   const x = must(await sb.from('exhibitions').select('data,files').eq('id', id).single()), seen = new Set();
-  pictures[id] = (x.data.art || []).filter(a => a.img && x.files[a.img] && !seen.has(a.img) && seen.add(a.img)).map(a => ({title: a.title || a.img, file: x.files[a.img]}));
+  pictures[id] = (x.data.art || []).filter(a => a.img && x.files[a.img] && !hiddenNow.some(h => h.exhibition_id === id && h.file === x.files[a.img]) && !seen.has(a.img) && seen.add(a.img)).map(a => ({title: a.title || a.img, file: x.files[a.img]}));
 }
 async function makeCover(id, file) {            // a small copy, so the home screen stays light. Gives its stored name
   const store = sb.storage.from('exhibitions'), [from] = must(await store.createSignedUrls([id + '/' + file], 600)), r = from.signedUrl && await fetch(from.signedUrl);
@@ -148,6 +233,8 @@ function card(r, p, guests, lastHost, inv, waiting) {
   const btn = (textContent, className, work) => { const b = make('button', {textContent, className}); b.onclick = () => run(b, () => work(b)); return b; };
   const state = make('div', {className: 'state'}, stateText(r, p)), box = make('section', {className: 'panel'});
   if (p) state.append(make('br'), make('a', {href: linkOf(p.slug), textContent: linkOf(p.slug), target: '_blank'}));
+  hiddenNow.filter(h => h.exhibition_id === r.id).forEach(h => state.append(make('br'), make('b', {textContent: (h.kind === 'gallery' ? 'The gallery owner has taken this gallery down, so visitors cannot open it.' :
+    h.kind === 'talk' ? 'The gallery owner has hidden the talk "' + h.title.split('\n')[0] + '".' : 'The gallery owner has hidden the work "' + h.title + '" from visitors.' + (p && h.cover && h.cover === p.cover ? ' The picture on the home screen is hidden too, choose another one under Publish settings.' : '')) + (h.note ? ' ' + h.note : '')})));
   const slug = make('input', {value: p ? p.slug : slugify(r.title), maxLength: 60, required: true, pattern: '[a-z0-9][a-z0-9\\-]{1,58}[a-z0-9]', title: 'Small letters, numbers and dashes, 3 to 60 characters'});
   const opens = make('input', {type: 'datetime-local', value: toField(p && p.opens_at)}), closes = make('input', {type: 'datetime-local', value: toField(p && p.closes_at)});
   const host = make('input', {value: p ? p.host : lastHost, maxLength: 60, autocomplete: 'off'}), cover = make('select', {}), coverRow = make('label', {}, 'Picture on the home screen', cover);
@@ -177,6 +264,7 @@ function card(r, p, guests, lastHost, inv, waiting) {
     make('label', {}, 'Who can see it', who), invite,
     make('div', {className: 'two'}, make('label', {}, 'Name that visitors see', host), coverRow),
     make('div', {className: 'two'}, make('label', {}, 'Opens (empty: right away)', opens), make('label', {}, 'Closes (empty: never)', closes)),
+    make('p', {className: 'small'}, 'Only publish what you made or have permission to show. See the ', make('a', {href: 'rules.html', target: '_blank', textContent: 'upload rules'}), '.'),
     make('p', {className: 'small', textContent: 'Times are in your own time zone. If you change the link name, the old link stops working.'}),
     make('div', {className: 'bar'}, btn(p ? 'Publish latest version' : 'Publish', 'primary', send(true)), ...(p ? [btn('Save settings only', '', send(false)),
       btn('Take offline', 'danger', async () => { if (!confirm('Take "' + r.title + '" offline? The link stops working. Your draft stays.')) return; must(await sb.from('publications').delete().eq('exhibition_id', r.id)); await list(); say('"' + r.title + '" is offline.'); })] : [])));
@@ -186,6 +274,8 @@ function card(r, p, guests, lastHost, inv, waiting) {
     make('p', {className: 'small', textContent: 'Send this link to the artists you want to invite. They log in, upload their work and send it to this exhibition. You then hang it or decline it in the editor, under "Works from artists".'}),
     make('div', {className: 'bar'}, btn('Copy link for artists', '', async () => { await navigator.clipboard.writeText(artistLink); say('Link for artists copied.'); }),
       btn('Stop taking works', 'danger', async () => { if (!confirm('Stop taking works? The link for artists stops working. Works you already received stay.')) return; must(await sb.from('invitations').delete().eq('exhibition_id', r.id)); await list(); say('"' + r.title + '" no longer takes works.'); })));
+  const book = make('div', {className: 'pub', hidden: true});
+  const talks = make('div', {className: 'pub', hidden: true});
   if (waiting) state.append(make('br'), waiting + (waiting === 1 ? ' work' : ' works') + ' from artists to look at. Press Edit to see ' + (waiting === 1 ? 'it' : 'them') + '.');
   box.append(make('h2', {textContent: r.title}), state, make('div', {className: 'bar'},
     btn('Edit', 'primary', async () => { location.href = 'editor.html?id=' + r.id; }),
@@ -197,13 +287,15 @@ function card(r, p, guests, lastHost, inv, waiting) {
       if (!inv) { must(await sb.from('invitations').insert({exhibition_id: r.id})); invited = r.id; await list(); invited = ''; say('"' + r.title + '" now takes works. Send the link below to your artists.'); return; }
       artists.hidden = !artists.hidden;
     }),
-    ...(p ? [btn('Copy link', '', async () => { await navigator.clipboard.writeText(linkOf(p.slug)); say('Link copied.'); })] : []),
+    ...(p ? [btn('Copy link', '', async () => { await navigator.clipboard.writeText(linkOf(p.slug)); say('Link copied.'); }),
+      btn('Guestbook', '', async () => { book.hidden = !book.hidden; if (!book.hidden) GUESTBOOK.open(book, r.id, {page: 'my.html', missing: () => { book.hidden = true; say('The database needs an update: run supabase/schema.sql again in Supabase.', true); }}); }),
+      btn('Talks', '', async () => { talks.hidden = !talks.hidden; if (!talks.hidden) TALKS.plan(talks, r.id, {missing: () => { talks.hidden = true; say('The database needs an update: run supabase/schema.sql again in Supabase.', true); }}); })] : []),
     btn('Delete', 'danger', async () => {
       if (!confirm('Delete "' + r.title + '" and its files? This cannot be undone.' + (p ? ' Its public link stops working too.' : ''))) return;
       const store = sb.storage.from('exhibitions'); let files;
       while ((files = must(await store.list(r.id, {limit: 1000}))).length) { if (!must(await store.remove(files.map(f => r.id + '/' + f.name))).length) throw new Error('The files could not be deleted. Try again.'); }
       must(await sb.from('exhibitions').delete().eq('id', r.id)); await list(); say('Deleted "' + r.title + '".');
-    })), form, artists);
+    })), form, artists, book, talks);
   return box;
 }
 $('add').onclick = () => run($('add'), async () => {

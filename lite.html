@@ -44,6 +44,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
   <h1 id="exTitle">Online Gallery</h1>
   <p class="sub" id="exSub"></p>
   <div id="exIntro"></div>
+  <div id="talks"></div>
   <p id="mode"></p>
   <p><a href="index.html">All galleries</a></p>
   <ul class="rooms" id="toc"></ul>
@@ -51,10 +52,13 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
   <noscript><p>This page needs JavaScript to list the works. Please turn it on in your browser's settings.</p></noscript>
 </div>
 <div id="list"></div>
+<div class="in" id="guestbook" style="display:none"></div>
 
-<script src="support.js?v=5"></script>
-<script src="config.js?v=5"></script>
-<script src="cloud.js?v=5"></script>
+<script src="support.js?v=8"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script src="winners.js?v=8"></script>
+<script src="guestbook.js?v=8"></script>
 <script>
 (function () {
   'use strict';
@@ -94,7 +98,14 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
         if (message) {
           if (login) { var l = add(add($('msg').parentNode, 'p'), 'a', '', 'Log in'); l.href = 'my.html'; l.onclick = function () { try { localStorage.setItem('gallery-next', 'lite.html?show=' + slug); } catch (e2) {} }; }
           $('mode').style.display = 'none'; $('msg').innerHTML = ''; $('msg').appendChild(document.createTextNode(message)); return; }
-        files = f; show(e);
+        files = f; WINNERS.add(e, slug, files, function () { show(e); });
+        CLOUD.ask('gallery_talks', {p_id: CLOUD.showing}, function (err, d) {      // an error means that the database does not have talks yet
+          for (var i = 0; !err && d && i < d.talks.length && i < 3; i++) {
+            var t = d.talks[i], p = add($('talks'), 'p'); add(p, 'b', '', t.live ? 'A talk is on now: ' + t.title : 'Talk on ' + CLOUD.when(t.starts_at) + ': ' + t.title);
+            p.appendChild(document.createTextNode(', with ' + t.speaker + '. You can listen in the 3D gallery.'));
+          }
+        });
+        GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'lite.html?show=' + slug, ready: function () { $('guestbook').style.display = ''; }});
       });
       return;
     }
@@ -102,7 +113,7 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       var j = null; try { j = JSON.parse(x.responseText); } catch (e) {}
-      if (j && j.rooms) show(j); else loadOld();
+      if (j && j.rooms) WINNERS.add(j, '', files, function () { show(j); }); else loadOld();
     };
     try { x.open('GET', 'exhibition.json?v=' + new Date().getTime(), true); x.send(); } catch (e) { loadOld(); }
   }
@@ -186,6 +197,11 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
     if (has(a.desc)) add(box, 'p', 'desc', a.desc);
     if (has(a.price)) add(box, 'p', 'small', 'Price: ' + a.price);
     if (has(a.contact)) add(box, 'p', 'small', 'Contact: ' + a.contact);
+    var won = /^winners\/(.+)$/.exec(a.img || ''), file = a.type === 'video' ? a.video : a.type === 'sculpture' ? a.model : a.img;
+    if (won || slug) {                             // this website's own exhibition is not in the database, only the winners that hang in it
+      var rep = add(add(box, 'p', 'small'), 'a', '', 'Report this work'); rep.target = '_blank'; rep.setAttribute('aria-label', 'Report ' + (a.title || 'this work'));
+      rep.href = 'report.html?' + (won ? 'entry=' + encodeURIComponent(won[1]) : 'show=' + encodeURIComponent(slug) + '&work=' + encodeURIComponent(file || '') + '&title=' + encodeURIComponent(a.title || ''));
+    }
   }
 
   var can3D = window.canRun3D ? canRun3D() : true;

@@ -33,20 +33,20 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 
 ## Phase E: artists, competition, rentals
 - [x] E1. Artists upload their own work
-- [ ] E2. Guestbook and comments
-- [ ] E3. Weekly competition: submissions, 50% community votes, 50% jury votes, winners hang in the gallery, protection against fake accounts
-- [ ] E4. Rent a gallery: small, medium, large, premium (limits on rooms, size and number of works), and a price to enter an exhibition
+- [x] E2. Guestbook and comments
+- [x] E3. Weekly competition: submissions, 50% community votes, 50% jury votes, winners hang in the gallery, protection against fake accounts
+- [ ] E4. Rent a gallery: small, medium, large, premium (limits on rooms, size and number of works), and a price to enter an exhibition. Sizes and limits are done, given by hand. Paying for them and for entry is not, because no payment provider is chosen yet
 
 ## Phase F: visitors together
 - [x] F0. Minimal online: other visitors appear as stick figures with name tags (peer to peer, up to 12)
-- [ ] F1. More: nicer avatars, usernames that are checked, hide visitors, capacity limit per room (about 20)
-- [ ] F2. Text chat, invite friends, private rooms
-- [ ] F3. Artist talks and live events
+- [x] F1. More: nicer avatars, usernames that are checked, hide visitors, capacity limit per room (about 20)
+- [x] F2. Text chat, invite friends, private rooms
+- [x] F3. Artist talks and live events: one speaker with sound, up to 40 listeners, written questions
 
 ## Phase G: money and safety
 - [ ] G1. Selling art with payments, small percentage for the platform
-- [ ] G2. Minimal avatar customization
-- [ ] G3. Reporting, moderation, copyright rules, privacy policy
+- [x] G2. Minimal avatar customization
+- [ ] G3. Reporting, moderation, copyright rules, privacy policy. Built. The copyright and upload rules (`rules.html`) are a draft that the owner still has to approve
 
 ## What we sacrifice, on purpose
 - No real shadows or reflections. Lights are decorative fixtures with a soft glow on the wall, not real lights.

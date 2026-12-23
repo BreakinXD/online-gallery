@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports</title>
+<link rel="stylesheet" href="account.css?v=8">
+<style>
+main>h2{margin:36px 0 12px}
+.item h3{margin:0 0 2px;font-size:18px;overflow-wrap:anywhere;white-space:pre-line}
+.item .pic{display:block;max-width:100%;max-height:280px;margin:14px 0}
+.report{margin:14px 0 0;padding-top:12px;border-top:1px solid #e3e3df;overflow-wrap:anywhere}
+.report p{margin:2px 0;white-space:pre-line}
+.item .act{margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+  <div class="bar head"><h1>Reports</h1><div class="bar"><a href="my.html">My exhibitions</a><a href="index.html">Home</a></div></div>
+  <p id="msg" role="status">Loading...</p>
+  <button id="login" hidden>Log in</button>
+  <div id="all" hidden>
+    <p class="small">Hiding deletes nothing: you can show everything again. Visitors stop seeing it when they next open the page, but someone who already opened a file can still have its address for up to a day.</p>
+    <h2>To look at</h2><div id="open"></div>
+    <h2>Hidden now</h2><div id="hidden"></div>
+    <h2>Finished</h2><div id="done"></div>
+  </div>
+</main>
+
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script src="supabase.js"></script>
+<script src="account.js?v=8"></script>
+<script>
+'use strict';
+// Only for the gallery owner. What people report on report.html, and what is hidden. The rules are in supabase/schema.sql (list_reports and moderate).
+const KIND = {gallery: 'Gallery', work: 'Work', comment: 'Guestbook message', talk: 'Talk', entry: 'Work in the weekly competition'};
+const REASON = {copyright: 'Uses someone\'s work without permission', privacy: 'Shows a person or private details without permission', hate: 'Hate, threats or harassment', adult: 'Sexual or shocking content', illegal: 'Something illegal or dangerous', spam: 'Spam or a scam', other: 'Something else'};
+const small = t => make('span', {className: 'small', textContent: t});
+
+async function pictures(items) {                  // stored file -> temporary address
+  const out = {};
+  for (const [bucket, kind] of [['exhibitions', 'work'], ['works', 'entry']]) {
+    const names = items.filter(i => i.kind === kind && i.file && /\.(jpe?g|png|webp|gif)$/.test(i.file)).map(i => i.file);
+    if (names.length) must(await sb.storage.from(bucket).createSignedUrls(names, 3600)).forEach(u => { if (u.signedUrl) out[u.path] = u.signedUrl; });
+  }
+  return out;
+}
+function card(i, url) {
+  const btn = (textContent, className, work) => { const b = make('button', {textContent, className}); b.onclick = () => run(b, work); return b; };
+  const name = i.title.length > 60 ? i.title.slice(0, 60) + '...' : i.title;
+  const act = (hide, note, t) => async () => { must(await sb.rpc('moderate', {p_target: i.target, p_hide: hide, p_note: note()})); await list(); say(t); };
+  const note = make('input', {maxLength: 500, value: i.hidden ? i.hidden.note : ''}), g = i.gallery;
+  const box = make('section', {className: 'panel item'}, small(KIND[i.kind] + (g ? (i.kind === 'gallery' ? '' : ' in the gallery "' + g.title + '"') + (g.private ? ', private' : '') : '')), make('h3', {textContent: i.title}),
+    small((i.kind === 'comment' ? 'Written by ' : 'Belongs to ') + (i.owner || 'a deleted account') + (i.on_show || i.hidden ? '' : '. Not on show at the moment')));
+  if (url) box.append(make('img', {className: 'pic', src: url, alt: i.title, loading: 'lazy'}));
+  if (g && g.slug && (i.kind !== 'comment' && i.kind !== 'talk' || !g.private) && (i.open || i.hidden || i.on_show)) box.append(make('div', {}, make('a', {href: 'lite.html?show=' + g.slug + (i.kind === 'comment' || i.kind === 'talk' ? '' : '&review=1'), target: '_blank', textContent: 'Look at the gallery'})));
+  i.reports.forEach(r => box.append(make('div', {className: 'report'}, make('b', {textContent: REASON[r.reason]}), ...(r.details ? [make('p', {textContent: r.details})] : []),
+    make('div', {}, small('Reported on ' + CLOUD.when(r.created_at) + (r.account ? ' by ' + r.account : ' without logging in') + (r.contact ? '. Answer to: ' + r.contact : ''))))));
+  if (i.hidden) box.append(make('div', {className: 'report'}, make('b', {textContent: 'Hidden since ' + CLOUD.when(i.hidden.since)}), ...(i.hidden.cover ? [make('p', {className: 'small', textContent: 'The gallery\'s picture on the home screen is hidden too, because it may show this work. Its maker can choose another one.'})] : [])));
+  const told = i.kind !== 'comment', bar = make('div', {className: 'bar'});
+  if (told && (!i.hidden || i.open)) box.append(make('label', {className: 'act'}, 'Message to the person it belongs to, if you hide it (optional)', note));
+  if (i.hidden) bar.append(btn('Show again', '', act(false, () => '', '"' + name + '" is on show again.')), ...(i.open ? [btn('Keep hidden', 'primary', act(true, () => note.value, '"' + name + '" stays hidden.'))] : []));
+  else {
+    bar.append(btn(i.kind === 'gallery' ? 'Take the gallery down' : 'Hide', 'danger', act(true, () => note.value, '"' + name + '" is hidden now.')));
+    if (i.open) bar.append(btn('Leave it on show', '', act(false, () => '', 'Finished. "' + name + '" stays as it is.')));
+  }
+  bar.className = 'bar act'; box.append(bar);
+  return box;
+}
+async function list() {
+  const items = must(await sb.rpc('list_reports')), urls = await pictures(items);
+  const fill = (id, some, none) => $(id).replaceChildren(...(some.length ? some.map(i => card(i, urls[i.file])) : [make('p', {className: 'small', textContent: none})]));
+  fill('open', items.filter(i => i.open), 'There are no reports to look at.');
+  fill('hidden', items.filter(i => !i.open && i.hidden), 'Nothing is hidden.');
+  fill('done', items.filter(i => !i.open && !i.hidden), 'Nothing here yet.');
+  $('all').hidden = false;
+}
+$('login').onclick = () => { try { localStorage.setItem('gallery-next', 'reports.html'); } catch (e) {} location.href = 'my.html'; };
+if (!sb) say('Accounts are not connected on this site yet.');
+else {
+  let shown;
+  sb.auth.onAuthStateChange((event, session) => {
+    const id = session && session.user ? session.user.id : '';
+    if (id === shown) return; shown = id;
+    setTimeout(async () => {                      // the library asks not to call it from inside this function
+      $('login').hidden = !!id; $('all').hidden = true;
+      if (!id) return say('Log in as the gallery owner to see the reports.');
+      try { await list(); say(''); } catch (e) { say(explain(e), true); }
+    }, 0);
+  });
+}
+</script>
+</body>
+</html>

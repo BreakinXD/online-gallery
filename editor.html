@@ -75,6 +75,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
     <details open><summary>Online</summary>
       <div id="onBox" class="hint"></div>
+      <div id="sizeInfo" class="hint" hidden></div>
       <div class="bar"><button id="onSave" class="primary" hidden>Save online</button><button id="onMine" hidden>My exhibitions</button></div>
     </details>
 
@@ -83,7 +84,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <label>Subtitle <input id="exSub"></label>
       <label>Entrance text (separate paragraphs with a blank line) <textarea id="exIntro"></textarea></label>
       <label>Visitors start in <select id="exStart"></select></label>
-      <label class="chk"><input id="exOnline" type="checkbox" checked>Show other visitors (they appear as stick figures with their names)</label>
+      <label class="chk"><input id="exOnline" type="checkbox" checked>Show other visitors (they appear as figures with their names)</label>
+      <label class="chk"><input id="exChat" type="checkbox" checked>Let visitors chat with each other</label>
       <div class="hint">Visitors connect directly to each other, with no server. It works on most networks, and up to 12 people at once.</div>
       <label>Sound through walls: <b id="wsTxt">50%</b> blocked <input id="exWall" type="range" min="0" max="100" step="5" value="50"></label>
       <div class="hint">0% means walls do not change the sound. Higher values make speakers in other rooms quieter and more muffled. Doorways let sound through.</div>
@@ -120,10 +122,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
-<script src="config.js?v=5"></script>
-<script src="cloud.js?v=5"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=5"></script>
+<script src="files.js?v=8"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -154,7 +156,7 @@ function setStatus(t) { $('status').textContent = t; }
 function touch() {
   try { localStorage.setItem(CLOUD.draftKey, serialize(data)); localStorage.setItem(CLOUD.draftKey + '-time', new Date().toLocaleString()); } catch (e) {}
   setStatus(CLOUD.id ? 'Draft saved in this browser. Press "Save online" to keep it in your account.' : 'Draft saved in this browser. Use "Save file" to download it.');
-  draw();
+  draw(); showSize();
 }
 
 // ---- Geometry helpers ---------------------------------------------------------------------
@@ -308,7 +310,7 @@ addEventListener('resize', draw);
 function panelExhibition() {
   const ex = data.exhibition;
   $('exTitle').value = ex.title || ''; $('exSub').value = ex.subtitle || ''; $('exIntro').value = (ex.intro || []).join('\n\n');
-  $('exOnline').checked = ex.online !== false;
+  $('exOnline').checked = ex.online !== false; $('exChat').checked = ex.chat !== false; $('exChat').disabled = ex.online === false;
   const ws = Math.round((ex.wallSound !== undefined ? ex.wallSound : 0.5) * 100); $('exWall').value = ws; $('wsTxt').textContent = ws + '%';
   const name = id => (data.rooms.find(r => r.id === id) || {name: id + ' (missing)'}).name, path = ex.path = ex.path || [];
   $('exStart').innerHTML = data.rooms.map(r => `<option value="${esc(r.id)}" ${r.id === (ex.start || data.rooms[0].id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
@@ -324,7 +326,8 @@ $('exTitle').oninput = e => { data.exhibition.title = e.target.value; touch(); }
 $('exSub').oninput = e => { data.exhibition.subtitle = e.target.value; touch(); };
 $('exIntro').oninput = e => { data.exhibition.intro = e.target.value.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean); touch(); };
 $('exWall').oninput = ev => { data.exhibition.wallSound = +ev.target.value / 100; $('wsTxt').textContent = ev.target.value + '%'; touch(); };
-$('exOnline').onchange = ev => { if (ev.target.checked) delete data.exhibition.online; else data.exhibition.online = false; touch(); };
+$('exOnline').onchange = ev => { if (ev.target.checked) delete data.exhibition.online; else data.exhibition.online = false; $('exChat').disabled = !ev.target.checked; touch(); };
+$('exChat').onchange = ev => { if (ev.target.checked) delete data.exhibition.chat; else data.exhibition.chat = false; touch(); };
 $('exStart').onchange = e => { data.exhibition.start = e.target.value; touch(); };
 $('pathAddBtn').onclick = () => { data.exhibition.path.push($('pathAdd').value); panelExhibition(); touch(); };
 
@@ -753,7 +756,7 @@ $('loadIn').onchange = e => {
 };
 $('preview').onclick = () => { touch(); window.open('gallery.html?preview=1' + draftId, '_blank'); };
 
-function refresh() { panelExhibition(); panelRoom(); panelWork(); draw(); }
+function refresh() { panelExhibition(); panelRoom(); panelWork(); draw(); showSize(); }
 function start(d) {
   data = normalize(d); selRoom = data.rooms[0]; selWork = null; refresh(); fit(); draw(); refreshFiles();
   let draft = null; try { draft = localStorage.getItem(CLOUD.draftKey); } catch (e) {}
@@ -877,6 +880,15 @@ async function hang(s, url) {
   data.art.push(a); selWork = a; panelWork(); refreshFiles(); touch();
   setStatus('Hung "' + w.title + '" in ' + room.name + '. Drag it on the plan to move it, then press Save online.');
 }
+// The gallery size this account has (they are set on my.html). The database checks it when you publish, this line only tells you before.
+let size = null;
+function showSize() {
+  $('sizeInfo').hidden = !size || !data; if (!size || !data) return;
+  const area = Math.ceil(data.rooms.reduce((n, r) => n + r.w * r.d, 0)), big = data.rooms.length > size.rooms || area > size.floor_m2 || data.art.length > size.works;
+  $('sizeInfo').textContent = 'Your size is ' + size.name + ': ' + data.rooms.length + ' of ' + size.rooms + ' rooms, ' + area + ' of ' + size.floor_m2 + ' m² of floor, ' + data.art.length + ' of ' + size.works + ' works.' +
+    (big ? ' This is too large to publish. Make it smaller, or ask for a larger size in My exhibitions.' : '');
+  $('sizeInfo').className = big ? 'warn' : 'hint';
+}
 async function startOnline() {
   const say = t => { $('onBox').textContent = t; };
   if (!sb) return say('Accounts are not connected on this site yet.');
@@ -884,6 +896,7 @@ async function startOnline() {
   $('onMine').hidden = false;
   if (!session) { $('onMine').textContent = 'Log in'; $('onMine').onclick = () => { location.href = 'my.html' + (CLOUD.id ? '?open=' + CLOUD.id : ''); }; return say('Log in to keep exhibitions in your account and publish them with one link.'); }
   $('onSave').hidden = false;
+  sb.rpc('gallery_plans').then(r => { if (!r.error) { size = r.data.plans.find(l => l.id === r.data.mine) || null; showSize(); } });
   if (CLOUD.id) say('Logged in as ' + session.user.email + '. Visitors see your changes after you save online and publish them in My exhibitions.');
   else { $('onSave').textContent = 'Save a copy online'; say('Logged in as ' + session.user.email + '. This is the exhibition of this website. You can save a copy of it in your account.'); }
 }

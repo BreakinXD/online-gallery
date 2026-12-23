@@ -12,25 +12,36 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `exhibition.json`: your exhibition (rooms, works, texts). The editor writes this file.
 - `art`, `music`, `video`, `models`: your image, sound, video and 3D files
 - `GLTFLoader.js`: loads 3D models
-- `net.js`: lets visitors see each other (loaded only when someone enters)
+- `net.js`: connects visitors to each other (loaded only when someone enters)
+- `visitors.js`: visitor names, looks and figures, the groups of 20, the chat and the friend rooms, used by `gallery.html`
+- `talks.js`: planning talks (`my.html`), and speaking and listening (`gallery.html`)
 - `my.html`: log in, and see, publish and delete your online exhibitions
 - `privacy.html`: the privacy policy, which Google log in requires. Keep it true when the site starts keeping something new
+- `report.html`: where visitors report a gallery, a work or a guestbook message
+- `reports.html`: where the gallery owner sees the reports, and hides things or shows them again
+- `rules.html`: the copyright and upload rules. Still a draft: remove the box at the top when the text is approved
 - `works.html`: where artists upload their works and send them to an exhibition
-- `account.css`, `account.js`: the look and the small helpers shared by `my.html` and `works.html`
+- `compete.html`: the weekly competition: enter, vote, judge, see the winners, and run it
+- `winners.js`: hangs the competition's winners in the main gallery
+- `account.css`, `account.js`: the look and the small helpers shared by `my.html`, `works.html` and `compete.html`
 - `files.js`: checks and shrinks files, used by the editor, `works.html` and `my.html`
 - `config.js`: the address and public key of your Supabase project
 - `cloud.js`: lists published galleries and opens them (`gallery.html?show=...`)
+- `guestbook.js`: the guestbook, used by `gallery.html`, `lite.html` and `my.html`
 - `supabase.js`: the Supabase library (version 2.121.0, MIT licence), used by the editor and `my.html`
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `account.js` or `account.css`: raise the number in `?v=5` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `talks.js`, `account.js` or `account.css`: raise the number in `?v=8` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 
 - W A S D: walk (Shift to walk faster). Mouse: look around. Touch screens: drag to look, use the buttons to walk.
 - Click a work: open its label. Esc: close it and release the mouse.
 - M: show or hide the map. N: turn the music off and on.
+- O: see who is here, hide someone, or change your look. V: hide or show all other visitors.
+- T: chat with the other visitors. Esc closes the chat.
+- L: listen to a talk, or free the mouse to use its buttons.
 
 ## Using the editor
 
@@ -62,7 +73,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - A loading bar shows how many images and models have loaded, on the start screen and as a thin line at the top of the screen afterwards. The Enter button is ready as soon as the rooms are built, and pictures appear as they arrive.
 - **Quality** is Low, Medium or High, and the button in the top-left corner (or the **Q** key) switches between Auto, Low, Medium and High. The choice is remembered.
 - **Auto** picks a level from the device (memory, processor cores, phone or computer, and the graphics chip), and a computer that only renders in software starts on Low. If the gallery then runs slowly for a few seconds, it lowers the quality by one step and says so.
-- What changes: sharpness (render size), the number of real lights (4, 2 or 1), the glow behind spotlights, how close you must be for a video to play, how many other visitors are shown (12, 8 or 6), and how far you can see.
+- What changes: sharpness (render size), the number of real lights (4, 2 or 1), the glow behind spotlights, how close you must be for a video to play, how many other visitors are drawn, nearest first (19, 14 or 8), and how far you can see.
 - You can share a link with a quality built in, for example `gallery.html?quality=low`.
 
 ## Simple version (lite mode)
@@ -77,12 +88,20 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 
 ## Online visitors
 
-When visitors enter, they type a name. Everyone who is in the gallery at the same time appears to the others as a stick figure with their name above the head, and the top-left corner shows how many people are online. In the editor, the Exhibition section has a switch to turn this off.
+When visitors enter, they type a name and choose a look (skin, hair, clothes, colours, and glasses, a beret or a scarf). Everyone who is in the gallery at the same time appears to the others as a walking figure with their name above the head. The **Online** button in the top-left corner shows how many people are here and opens the list. In the editor, the Exhibition section has a switch to turn this off.
 
 - It needs no server: visitors connect directly to each other (peer to peer) and find each other through free public trackers. `net.js` is the Trystero library (MIT licence) bundled into one file.
-- Up to 12 people are shown at once. Visitors pass on who they can see, so everyone sees everyone even when some connections fail.
+- **Groups of 20:** up to 20 people share a gallery. When it is full, the next visitor starts group 2 and is told so. Nobody is kept out, but people in different groups do not see each other. Without a server the limit is approximate: if many people arrive in the same seconds, a group can end up one or two over or under. The number is `LIMIT` at the top of `visitors.js`.
+- **Names are checked** before entering, and again by everyone who receives them: 2 to 16 characters, letters of any alphabet, no insults (an English list), and no names like Admin, Owner or Jury. A name that fails is shown as Guest. If two people use the same name, the later one gets a number, like Ana (2). Names are not reserved for an account, so a person can use your name when you are not there.
+- **Hiding:** in the list you can hide one person or everyone. It changes only what you see. A person who reloads the page counts as new.
+- Visitors pass on who they can see, so everyone sees everyone even when some connections fail. People you only see through others move a little less smoothly.
+- **Chat:** press **Chat** (or T). Everyone in the same group can read a message. Messages go from browser to browser and are not saved, so newcomers do not see earlier ones. The editor has a switch to turn the chat off for an exhibition, and every visitor can turn it off for themselves.
+- **Chat safety:** hiding a person also hides their messages, the earlier ones too. Links, email addresses and phone numbers are refused, except in private rooms. Insults become `***` (an English list, which will miss some). A person can send about 4 messages at once and then one every 3 seconds, and everyone's browser ignores people who send more. Messages are signed, so nobody can change them on the way or write as another visitor who is there.
+- **What the chat cannot do:** without a server nobody can be thrown out or banned, not even by the gallery owner, and nobody checks the messages. A person who reloads the page counts as new.
+- **Inviting friends:** press **Online** and copy the invite link. It leads to the same group of 20. If that group is full, the friend lands in the next one and is told so.
+- **Private rooms:** **Start a private room** there, or **Visit with friends only** on the start screen, makes a room with a secret link. Only people who have the link can come in. It is the same exhibition, without the other visitors. Anyone who gets the link can use it, so start a new room if it reached the wrong person. This is not the same as a private gallery, which decides who can see the exhibition at all.
 - Preview mode has its own separate room, so your private tests never show up in the public gallery.
-- Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), names are not checked or moderated yet, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
+- Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), someone with technical skills can still send false visitors, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
 
 ## Accounts and online exhibitions
 
@@ -121,6 +140,16 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - Removing an approval also takes that person's published exhibitions offline. Their drafts stay.
 - To let everyone publish without approval, set `anyone_can_publish` to `true` in the `limits` table in Supabase.
 
+**Gallery sizes**
+
+- An approved person gets a size, which limits what they can publish: Small, Medium, Large or Premium. People see what each size allows on `my.html` and ask for one there.
+- As the gallery owner you pick the size and, if you like, its last day under **People** on `my.html`. After that day their galleries go offline by themselves and their drafts stay. Give them a new last day to bring the galleries back.
+- **No limits** approves someone without a size. Everyone approved before sizes existed has this, so their galleries keep working. Your own account never has limits.
+- The limits are checked when someone publishes. Galleries that are already online stay as they are, also when you pick a smaller size or lower the numbers.
+- Change the numbers and prices under **Gallery sizes** on `my.html`. There are no payments yet: the prices are a note that only you can see.
+- For an exhibition people pay to enter, there is no ticket sale yet. Until then you can make it private, take the money your own way, and invite each guest by email address.
+- For later: a payment service switches a size on by filling in `approved`, `plan` and `plan_until` in the `publishers` table, with Supabase's secret key on a server, never on these pages.
+
 **Works from artists**
 
 1. On `my.html`, press **Invite artists** at an exhibition and send the link to your artists.
@@ -130,9 +159,54 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - An artist's works are private: only the artist and the owner of an exhibition they sent them to can see them.
 - If an artist deletes a work you already hung, your exhibition keeps its copy. Delete the work in the editor to take it down.
 
+**Guestbook**
+
+- Every published gallery has one: press **Guestbook** (or G) in the 3D gallery, or scroll to the end of the simple version. This website's own exhibition (`exhibition.json`) has none, because it is not published from an account.
+- Everyone who can visit the gallery can read it. Writing needs an account, with a name the person types and up to 1000 characters.
+- People can remove their own messages. You can remove any message in your galleries, there or with **Guestbook** on `my.html`, which also works while a gallery is closed. The gallery owner (the first account) can also remove messages in other people's galleries, if they can visit them.
+- Messages written while a gallery was private stay hidden from other visitors if you open it for everyone.
+- One account can write 10 messages an hour (`comments_per_hour` in the `limits` table).
+
+**Weekly competition**
+
+1. Open `compete.html` while logged in as the gallery owner and press **Start the competition** under **Run the competition**. Nothing about it shows on the site before that.
+2. A round takes works for one week, and visitors and the jury vote in the next. Rounds change at midnight on Monday, in the time zone of the browser you started it with. A new round starts every week, so while one is voted on, the next one takes works.
+3. Add judges at any time with the email address of their account. They give each work a score from 1 to 10. Visitors have 3 votes each.
+4. The 3 best works of a round hang in the main gallery, in an extra room called "Weekly winners" that is added by itself. The winners of the last 4 rounds stay there. The room does not show up in the editor or in the preview.
+
+- Points: the work with the most votes gets all of the visitors' points, and the others their part of it. The jury's average scores count the same way, and both halves are added up. If only one side voted, that side decides alone.
+- You can change the numbers and the day under **Settings**.
+- Against fake accounts: voting needs a confirmed email address or Google log in, an account must be 24 hours old, each mailbox counts once (also `name+1@` and Gmail dots), and throwaway email services are blocked (table `competition_blocked_mail`). You see how many voters share one internet connection and can leave accounts out of the count.
+- Votes are secret until the round is counted. After that the winners' numbers are public, and other artists only see their own.
+- You see new works before the voting starts, and can take out what does not belong there, also later.
+- An artist who deletes a work also takes it out of the competition and the main gallery.
+
+**Talks**
+
+- Press **Talks** at a published exhibition on `my.html`, and give the talk a title, a speaker, a time and a length. Visitors see it on the start screen, on the simple version, and (public galleries only, up to 14 days ahead) on the home screen.
+- To speak, open the gallery while logged in and enter. From half an hour before the time, a panel shows **Start the talk**. The exhibition's maker can speak, and also the account with the speaker's email address, if you filled one in. In a private gallery that address must be on the guest list too.
+- The microphone is off until the speaker presses **Turn the microphone on**, and pressing again lets go of it. The music and videos become quiet while the speaker talks. Speakers should wear headphones or keep their own music off.
+- Visitors press **Listen** (or L). They hear the speaker everywhere in the gallery, in every group of 20 and in private rooms, and see the speaker's figure. They can send the speaker written questions that only the speaker sees. Listeners cannot speak.
+- **At most 40 people listen at the same time** (`MOST` in `talks.js`), because the speaker's browser sends the sound to each listener itself. That takes about 2 Mbit/s of upload for 40 people. On a weak computer or a slow connection fewer people will fit. Listening is light.
+- Talks are not recorded. The simple version announces them but cannot play them.
+- Some strict networks (offices, schools, some mobile networks) block direct connections. Those visitors read that the speaker could not be reached. A paid or free-tier relay service would solve that and allow larger audiences.
+- This website's own exhibition (`exhibition.json`) cannot have talks, only exhibitions that were published online.
+
+**Reports and hiding**
+
+- Everyone can report a gallery, a work, a talk or a guestbook message, also without an account: with **Report** in the guestbook, on the label of a work (3D and simple version), at a talk, and on the competition page.
+- As the gallery owner you see the reports on `reports.html`. `my.html` shows how many are waiting. No email is sent, so look there now and then.
+- **Hide** takes a work, a talk or a message off show, and ends a talk that is going on, and **Take the gallery down** a whole gallery. Nothing is deleted, and **Show again** brings it back. The maker sees on `my.html` or `works.html` that it is hidden, with your message if you wrote one, but not who reported it.
+- Hiding a picture also hides the gallery's picture on the home screen, because that may show the same work. Its maker can choose another one.
+- A hidden work stays hidden when its maker publishes again. Someone who uploads a changed copy, or makes a new exhibition with it, gets around that: take the gallery down, or remove the approval under **People**.
+- You can look inside a private gallery only while the gallery or a work in it has an open report or is hidden.
+- This website's own exhibition (`exhibition.json`) cannot be reported or hidden, except for the weekly winners in it. Change it in the editor.
+- The chat between visitors is not stored, so you cannot see, remove or ban anything there.
+- Against floods of reports there are limits per hour, in the `report_settings` table in Supabase.
+
 **Good to know**
 
-- Each account can have 5 exhibitions, 50 works and about 100 MB of files, and one file can be 25 MB. The first three are in the `limits` table in Supabase.
+- Each account can have 5 exhibitions, 50 works and about 100 MB of files, and one file can be 25 MB. The first three are in the `limits` table in Supabase. A gallery size can come with more exhibitions and space.
 - Someone who opened an exhibition can still open its files for up to a day after it closes, because file addresses last that long.
 - The free Supabase plan pauses after a week without activity, allows 5 GB of downloads a month, and makes no backups.
 
