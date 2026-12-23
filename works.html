@@ -50,6 +50,7 @@ $('out').onclick = () => run($('out'), async () => { must(await sb.auth.signOut(
 
 // ---- The list ----
 async function list() {
+  const size = await sb.rpc('gallery_plans');     // a rented size can come with more space
   const [rows, sent, used, lim] = (await Promise.all([
     sb.from('works').select('*').eq('owner', user.id).order('created_at', {ascending: false}),
     sb.from('submissions').select('id,work_id,exhibition_id,exhibition_title,status'),
@@ -57,7 +58,7 @@ async function list() {
   const address = {}, names = [...new Set(rows.map(pathOf))];
   if (names.length) must(await store().createSignedUrls(names, 3600)).forEach(u => { if (u.signedUrl) address[u.path] = u.signedUrl; });
   works = rows;
-  $('space').textContent = rows.length + ' of ' + lim.max_works + ' works, ' + Math.round(used / 1e6) + ' of ' + Math.round(lim.max_bytes / 1e6) + ' MB used';
+  $('space').textContent = rows.length + ' of ' + lim.max_works + ' works, ' + Math.round(used / 1e6) + ' of ' + Math.round((size.error ? lim : size.data).max_bytes / 1e6) + ' MB used';
   $('add').disabled = rows.length >= lim.max_works;
   $('list').replaceChildren(...rows.map(w => card(w, address[pathOf(w)], sent.filter(s => s.work_id === w.id))));
   if (!rows.length) $('list').append(make('p', {className: 'panel', textContent: 'You have no works yet. Add your first one: an image, a short video or a 3D model, with the text for its label.'}));

@@ -1,4 +1,4 @@
--- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks, weekly competition).
+-- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks, weekly competition, gallery sizes).
 -- In Supabase: SQL Editor > New query > paste this whole file > Run. It is safe to run again after an update.
 -- Create your own account on my.html before you run it: the first account becomes the gallery owner. The result at the end shows who that is.
 
@@ -26,6 +26,28 @@ insert into public.publishers (user_id, is_owner, approved)
   where u.email_confirmed_at is not null and not exists (select 1 from public.publishers where is_owner)
   order by u.created_at limit 1
   on conflict (user_id) do update set is_owner = true, approved = true;
+
+-- ---- The sizes of gallery that people can rent. The gallery owner changes the numbers on my.html, or here in the Table Editor (table "plans"). ----
+create table if not exists public.plans (
+  id text primary key check (id ~ '^[a-z0-9-]{1,30}$'),
+  place int not null default 0,                              -- the order in lists
+  name text not null check (char_length(trim(name)) between 1 and 40),
+  galleries int not null check (galleries between 1 and 100),              -- published at the same time
+  rooms int not null check (rooms between 1 and 200),                      -- per gallery, and so are the next two
+  floor_m2 int not null check (floor_m2 between 16 and 100000),            -- all rooms together, in square metres
+  works int not null check (works between 1 and 2000),
+  exhibitions int not null check (exhibitions between 1 and 500),          -- drafts and published ones together. Never less than in "limits"
+  megabytes int not null check (megabytes between 1 and 100000),           -- stored files. Never less than in "limits"
+  price numeric check (price >= 0),                          -- per month. Only a note for the gallery owner until payments exist: nobody else can see it
+  currency text not null default 'USD'
+);
+insert into public.plans (id, place, name, galleries, rooms, floor_m2, works, exhibitions, megabytes, price) values
+  ('small', 1, 'Small', 1, 3, 600, 15, 5, 100, 5), ('medium', 2, 'Medium', 1, 6, 1500, 40, 8, 250, 12),
+  ('large', 3, 'Large', 2, 12, 3000, 100, 12, 500, 25), ('premium', 4, 'Premium', 5, 25, 6000, 250, 25, 1000, 50) on conflict do nothing;
+-- Which size an approved person has. A payment service can fill in these columns later. Until then the gallery owner does it on my.html.
+alter table public.publishers add column if not exists plan text references public.plans (id) on update cascade;      -- empty: no limits on size, like everyone approved before sizes existed
+alter table public.publishers add column if not exists plan_until timestamptz;                                       -- the approval ends then and the galleries go offline. Empty: no end
+alter table public.publishers add column if not exists asked_plan text references public.plans (id) on update cascade on delete set null;
 
 -- ---- Private drafts: only the owner can see or change them. ----
 create table if not exists public.exhibitions (
@@ -127,8 +149,19 @@ create trigger exhibitions_updated before update on public.exhibitions for each 
 create or replace function public.owns_exhibition(p_id text) returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.exhibitions e where e.id::text = p_id and e.owner = auth.uid())
 $$;
+-- The size this person has right now. Nothing for the gallery owner, and for people without a size.
+create or replace function public.plan_of(p_user uuid) returns public.plans language sql stable security definer set search_path = '' as $$
+  select l.* from public.publishers p join public.plans l on l.id = p.plan
+  where p.user_id = p_user and p.approved and not p.is_owner and (p.plan_until is null or p.plan_until > now())
+$$;
+create or replace function public.my_max_exhibitions() returns int language sql stable security definer set search_path = '' as $$
+  select greatest(l.max_exhibitions, (public.plan_of(auth.uid())).exhibitions) from public.limits l
+$$;
+create or replace function public.my_max_bytes() returns bigint language sql stable security definer set search_path = '' as $$
+  select greatest(l.max_bytes, (public.plan_of(auth.uid())).megabytes * 1000000::bigint) from public.limits l
+$$;
 create or replace function public.can_add_exhibition() returns boolean language sql stable security definer set search_path = '' as $$
-  select (select count(*) from public.exhibitions e where e.owner = auth.uid()) < (select max_exhibitions from public.limits)
+  select (select count(*) from public.exhibitions e where e.owner = auth.uid()) < public.my_max_exhibitions()
 $$;
 create or replace function public.my_storage() returns bigint language sql stable security definer set search_path = '' as $$
   select coalesce(sum((o.metadata ->> 'size')::bigint), 0)::bigint from storage.objects o
@@ -136,13 +169,13 @@ create or replace function public.my_storage() returns bigint language sql stabl
     or (o.bucket_id = 'works' and split_part(o.name, '/', 1) = auth.uid()::text)
 $$;
 create or replace function public.has_storage_left() returns boolean language sql stable security definer set search_path = '' as $$
-  select public.my_storage() < (select max_bytes from public.limits)
+  select public.my_storage() < public.my_max_bytes()
 $$;
 create or replace function public.is_open(p_opens timestamptz, p_closes timestamptz) returns boolean language sql stable set search_path = '' as $$
   select (p_opens is null or p_opens <= now()) and (p_closes is null or p_closes > now())
 $$;
 create or replace function public.may_publish(p_user uuid) returns boolean language sql stable security definer set search_path = '' as $$
-  select (select anyone_can_publish from public.limits) or exists (select 1 from public.publishers p where p.user_id = p_user and p.approved)
+  select (select anyone_can_publish from public.limits) or exists (select 1 from public.publishers p where p.user_id = p_user and p.approved and (p.plan_until is null or p.plan_until > now()))
 $$;
 create or replace function public.may_visit(p_id uuid) returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.publications p where p.exhibition_id = p_id and not p.private) or public.owns_exhibition(p_id::text)
@@ -179,13 +212,14 @@ $$;
 alter table public.limits enable row level security;
 alter table public.exhibitions enable row level security;
 alter table public.publications enable row level security;
-alter table public.publishers enable row level security;              -- no rules: only the functions below can read or change it
+alter table public.publishers enable row level security;              -- no rules for these two: only the functions below can read or change them
+alter table public.plans enable row level security;
 alter table public.works enable row level security;
 alter table public.invitations enable row level security;
 alter table public.submissions enable row level security;
 alter table public.guests enable row level security;
 alter table public.comments enable row level security;                -- no rules: only the functions below can read or change it
-revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.works, public.invitations, public.submissions, public.guests, public.comments from anon, authenticated;
+revoke all on public.limits, public.exhibitions, public.publications, public.publishers, public.plans, public.works, public.invitations, public.submissions, public.guests, public.comments from anon, authenticated;
 grant select on public.limits to authenticated;
 grant select, delete on public.exhibitions to authenticated;
 grant insert (title, data, files), update (title, data, files) on public.exhibitions to authenticated;
@@ -241,21 +275,40 @@ create or replace function public.publishing_status() returns text language sql 
     when exists (select 1 from public.publishers p where p.user_id = auth.uid() and p.asked_at is not null) then 'asked'
     else 'no' end
 $$;
-create or replace function public.ask_to_publish() returns void language sql security definer set search_path = '' as $$
-  insert into public.publishers as p (user_id, asked_at) values (auth.uid(), now()) on conflict (user_id) do update set asked_at = coalesce(p.asked_at, now())
+drop function if exists public.ask_to_publish();                      -- the three versions before gallery sizes
+drop function if exists public.set_publisher(uuid, boolean);
+drop function if exists public.list_people();
+create or replace function public.ask_to_publish(p_plan text default null) returns void language sql security definer set search_path = '' as $$
+  insert into public.publishers as p (user_id, asked_at, asked_plan) values (auth.uid(), now(), p_plan)
+    on conflict (user_id) do update set asked_at = coalesce(p.asked_at, now()), asked_plan = excluded.asked_plan
 $$;
-create or replace function public.list_people() returns table (id uuid, email text, approved boolean, asked_at timestamptz, on_show bigint) language sql stable security definer set search_path = '' as $$
-  select u.id, u.email::text, coalesce(p.approved, false), p.asked_at,
-    (select count(*) from public.publications x join public.exhibitions e on e.id = x.exhibition_id where e.owner = u.id)
-  from auth.users u left join public.publishers p on p.user_id = u.id
+-- Why this exhibition does not fit into this size, or null when it does
+create or replace function public.plan_problem(p_plan public.plans, p_data json) returns text language plpgsql stable set search_path = '' as $$
+declare n int := json_array_length(p_data -> 'rooms'); w int := case when json_typeof(p_data -> 'art') = 'array' then json_array_length(p_data -> 'art') else 0 end; area numeric;
+begin
+  if n > p_plan.rooms then return format('it has %s rooms, and "%s" allows %s', n, p_plan.name, p_plan.rooms); end if;
+  if w > p_plan.works then return format('it has %s works, and "%s" allows %s', w, p_plan.name, p_plan.works); end if;
+  if exists (select 1 from json_array_elements(p_data -> 'rooms') r where json_typeof(r -> 'w') is distinct from 'number' or json_typeof(r -> 'd') is distinct from 'number') then return 'one of its rooms has no width or length'; end if;
+  select sum(abs((r ->> 'w')::numeric * (r ->> 'd')::numeric)) into area from json_array_elements(p_data -> 'rooms') r;
+  if area > p_plan.floor_m2 then return format('its rooms have %s m² of floor together, and "%s" allows %s m²', ceil(area), p_plan.name, p_plan.floor_m2); end if;
+  return null;
+end $$;
+-- too_big: something this person published before does not fit into their size. It stays online, but they cannot publish a new version of it.
+create or replace function public.list_people() returns table (id uuid, email text, approved boolean, asked_at timestamptz, on_show bigint, plan text, plan_until timestamptz, asked_plan text, too_big boolean)
+language sql stable security definer set search_path = '' as $$
+  select u.id, u.email::text, coalesce(p.approved, false), p.asked_at, x.n, p.plan, p.plan_until, p.asked_plan, coalesce(p.approved and (x.n > l.galleries or x.big), false)
+  from auth.users u left join public.publishers p on p.user_id = u.id left join public.plans l on l.id = p.plan
+    cross join lateral (select count(*) as n, bool_or(l.id is not null and public.plan_problem(l, v.data) is not null) as big from public.publications v join public.exhibitions e on e.id = v.exhibition_id where e.owner = u.id) x
   where public.publishing_status() = 'owner' and u.email_confirmed_at is not null and not coalesce(p.is_owner, false)
-  order by (p.asked_at is not null and not p.approved) desc, u.created_at desc limit 500
+  order by (p.asked_at is not null) desc, u.created_at desc limit 500
 $$;
-create or replace function public.set_publisher(p_user uuid, p_approved boolean) returns void language plpgsql security definer set search_path = '' as $$
+create or replace function public.set_publisher(p_user uuid, p_approved boolean, p_plan text default null, p_until timestamptz default null) returns void language plpgsql security definer set search_path = '' as $$
 begin
   if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
-  insert into public.publishers (user_id, approved) values (p_user, p_approved)
-    on conflict (user_id) do update set approved = excluded.approved, asked_at = null where not publishers.is_owner;
+  if not p_approved then p_plan := null; p_until := null; end if;
+  if p_until <= now() then raise exception 'The last day must be in the future.'; end if;
+  insert into public.publishers (user_id, approved, plan, plan_until) values (p_user, p_approved, p_plan, p_until)
+    on conflict (user_id) do update set approved = excluded.approved, plan = excluded.plan, plan_until = excluded.plan_until, asked_at = null, asked_plan = null where not publishers.is_owner;
 end $$;
 
 -- ---- Sending a work to an exhibition, with the code from the artists' link ----
@@ -276,14 +329,24 @@ drop function if exists public.publish_exhibition(uuid, text, timestamptz, times
 create or replace function public.publish_exhibition(p_id uuid, p_slug text, p_opens timestamptz default null, p_closes timestamptz default null, p_content boolean default true,
   p_private boolean default null, p_host text default null, p_cover text default null, p_guests text[] default null)
 returns void language plpgsql security definer set search_path = '' as $$
-declare e public.exhibitions;
+declare e public.exhibitions; size public.plans; is_new boolean; problem text;
 begin
   select * into e from public.exhibitions x where x.id = p_id and x.owner = auth.uid();
   if not found then raise exception 'This exhibition was not found in your account.'; end if;
   if not public.may_publish(auth.uid()) then raise exception 'Your account needs approval from the gallery before it can publish.'; end if;
-  if p_content or not exists (select 1 from public.publications p where p.exhibition_id = p_id) then
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text));             -- one at a time per person, so the number of galleries holds
+  is_new := not exists (select 1 from public.publications p where p.exhibition_id = p_id);
+  if p_content or is_new then
     if json_typeof(e.data -> 'rooms') is distinct from 'array' or json_array_length(e.data -> 'rooms') = 0 then
       raise exception 'Open this exhibition in the editor and save it online before you publish it.';
+    end if;
+    if not (select anyone_can_publish from public.limits) then size := public.plan_of(auth.uid()); end if;
+    if size.id is not null then
+      if is_new and (select count(*) from public.publications p join public.exhibitions x on x.id = p.exhibition_id where x.owner = auth.uid()) >= size.galleries then
+        raise exception 'Your size "%" allows % published at the same time. Take another one offline first, or ask for a larger size.', size.name, case when size.galleries = 1 then '1 gallery' else size.galleries || ' galleries' end;
+      end if;
+      problem := public.plan_problem(size, e.data);
+      if problem is not null then raise exception 'This exhibition is too large to publish: %. Make it smaller in the editor, or ask for a larger size.', problem; end if;
     end if;
     insert into public.publications as p (exhibition_id, slug, title, data, files, opens_at, closes_at, private, rooms, works)
     values (e.id, p_slug, e.title, e.data, e.files, p_opens, p_closes, coalesce(p_private, false), json_array_length(e.data -> 'rooms'),
@@ -380,16 +443,16 @@ begin
   return to_json(found);
 end $$;
 
-revoke execute on function public.set_updated_at(), public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(),
+revoke execute on function public.plan_of(uuid), public.plan_problem(public.plans, json), public.my_max_exhibitions(), public.my_max_bytes(), public.set_updated_at(), public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(),
   public.is_open(timestamptz, timestamptz), public.file_is_on_show(text), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]), public.get_exhibition(text),
   public.may_visit(uuid), public.gallery_card(public.publications), public.list_galleries(int), public.list_private_galleries(), public.set_main_gallery(uuid),
-  public.may_publish(uuid), public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(),
-  public.list_people(), public.set_publisher(uuid, boolean), public.get_invitation(uuid), public.send_work(uuid, uuid),
+  public.may_publish(uuid), public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(text),
+  public.list_people(), public.set_publisher(uuid, boolean, text, timestamptz), public.get_invitation(uuid), public.send_work(uuid, uuid),
   public.can_see_gallery(uuid), public.can_moderate(uuid), public.list_comments(uuid, timestamptz), public.add_comment(uuid, text, text), public.remove_comment(uuid) from public, anon, authenticated;
 grant execute on function public.add_comment(uuid, text, text), public.remove_comment(uuid) to authenticated;
 grant execute on function public.list_comments(uuid, timestamptz) to anon, authenticated;
-grant execute on function public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(),
-  public.list_people(), public.set_publisher(uuid, boolean), public.send_work(uuid, uuid) to authenticated;
+grant execute on function public.can_add_work(), public.owns_work(uuid), public.work_sent_to_me(uuid), public.work_file_sent_to_me(text), public.publishing_status(), public.ask_to_publish(text),
+  public.list_people(), public.set_publisher(uuid, boolean, text, timestamptz), public.send_work(uuid, uuid) to authenticated;
 grant execute on function public.get_invitation(uuid) to anon, authenticated;
 grant execute on function public.owns_exhibition(text), public.can_add_exhibition(), public.my_storage(), public.has_storage_left(), public.publish_exhibition(uuid, text, timestamptz, timestamptz, boolean, boolean, text, text, text[]),
   public.list_private_galleries(), public.set_main_gallery(uuid) to authenticated;
@@ -755,6 +818,27 @@ grant execute on function public.competition_file_is_on_show(text), public.compe
 
 drop policy if exists "work files: read what is in the competition" on storage.objects;
 create policy "work files: read what is in the competition" on storage.objects for select to anon, authenticated using (bucket_id = 'works' and public.competition_file_is_on_show(name));
+
+-- ======== Gallery sizes (my.html). The tables and the checks are further up: plans, plan_of, plan_problem and publish_exhibition. ========
+-- Everything the pages show about sizes. Prices are only in it for the gallery owner.
+create or replace function public.gallery_plans() returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object('max_exhibitions', public.my_max_exhibitions(), 'max_bytes', public.my_max_bytes(),
+    'mine', case when not (select anyone_can_publish from public.limits) then (public.plan_of(auth.uid())).id end,
+    'until', (select p.plan_until from public.publishers p where p.user_id = auth.uid() and p.approved),        -- also when it has passed
+    'asked', (select p.asked_plan from public.publishers p where p.user_id = auth.uid()),
+    'plans', (select json_agg(json_strip_nulls(json_build_object('id', l.id, 'name', l.name, 'galleries', l.galleries, 'rooms', l.rooms, 'floor_m2', l.floor_m2, 'works', l.works,
+        'exhibitions', l.exhibitions, 'megabytes', l.megabytes, 'price', case when o.yes then l.price end, 'currency', case when o.yes then l.currency end)) order by l.place, l.id)
+      from public.plans l, (select public.publishing_status() = 'owner' as yes) o))
+$$;
+-- p_plans: a list like the one above. Published galleries stay as they are, new limits count from the next time someone publishes.
+create or replace function public.set_plans(p_plans json) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  update public.plans l set name = trim(n.name), galleries = n.galleries, rooms = n.rooms, floor_m2 = n.floor_m2, works = n.works, exhibitions = n.exhibitions, megabytes = n.megabytes, price = n.price
+    from json_to_recordset(p_plans) as n(id text, name text, galleries int, rooms int, floor_m2 int, works int, exhibitions int, megabytes int, price numeric) where n.id = l.id;
+end $$;
+revoke execute on function public.gallery_plans(), public.set_plans(json) from public, anon, authenticated;
+grant execute on function public.gallery_plans(), public.set_plans(json) to authenticated;
 
 -- The result you see after pressing Run. Empty means: create your account on my.html first, then run this file again.
 select u.email as gallery_owner from public.publishers p join auth.users u on u.id = p.user_id where p.is_owner;
