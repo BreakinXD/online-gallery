@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js?v=9"></script>
+<script src="support.js?v=10"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -213,13 +213,13 @@ kbd{padding:1px 6px;border:1px solid;border-radius:3px;font:12px system-ui,sans-
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="blender.js?v=9"></script>
-<script src="config.js?v=9"></script>
-<script src="cloud.js?v=9"></script>
-<script src="winners.js?v=9"></script>
-<script src="guestbook.js?v=9"></script>
-<script src="visitors.js?v=9"></script>
-<script src="talks.js?v=9"></script>
+<script src="blender.js?v=10"></script>
+<script src="config.js?v=10"></script>
+<script src="cloud.js?v=10"></script>
+<script src="winners.js?v=10"></script>
+<script src="guestbook.js?v=10"></script>
+<script src="visitors.js?v=10"></script>
+<script src="talks.js?v=10"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -634,6 +634,8 @@ ROOMS.forEach(room => {
 
 // ---- Whole spaces made in Blender: the model is the room. Objects with special names are works, speakers and so on (blender.js) ----
 const GROUND = FREE.length ? BLENDER.ground() : null, wallLines = [], mixers = [];
+const OPENINGS = []; FREE.forEach(r => (r.openings || []).forEach(o => { if (o.len > 0 && !o.lost) OPENINGS.push({x: r.x + o.x, z: r.z + o.z, dx: o.dx, dz: o.dz, len: o.len, y: o.y, y2: o.y2}); }));
+OPENINGS.forEach(o => { GROUND.open(o); scene.add(BLENDER.passage(o, new THREE.MeshLambertMaterial({color: 0xcfcfcc}))); });
 function flatFloor(x, z) { return ROOMS.some(r => !FREE.includes(r) && Math.abs(x - r.x) <= r.w / 2 + 0.1 && Math.abs(z - r.z) <= r.d / 2 + 0.1) ? 0 : null; }
 function onSurface(a, meshes) {                  // a picture or video that takes the place of the one from Blender
   const wear = t => { t.flipY = false; meshes.forEach(m => { m.material = new THREE.MeshBasicMaterial({map: t, side: THREE.DoubleSide}); }); };
@@ -646,7 +648,7 @@ function onSurface(a, meshes) {                  // a picture or video that take
 }
 const spacesReady = Promise.all(FREE.map(room => new Promise(res => gltfLoader.load(U(room.model), gltf => {
   const m = gltf.scene, shift = room.shift || [0, 0]; m.position.set(room.x + shift[0], 0, room.z + shift[1]);
-  const found = BLENDER.survey(gltf); BLENDER.repaint(m, room.baked, level !== 'low', maxAniso); scene.add(m);
+  const found = BLENDER.survey(gltf); BLENDER.repaint(m, room.baked, level !== 'low', maxAniso); m.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(q => BLENDER.cut(q, OPENINGS)); }); scene.add(m);
   found.solid.forEach(GROUND.add);
   found.sky.forEach(o => { const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).length(); skyFar = Math.min(2000, Math.max(skyFar, b)); });
   ART.filter(a => a.node && roomOf(a) === room).forEach(a => {
@@ -779,6 +781,7 @@ function drawWalls() {                          // the walls of a Blender space,
   if (!wallLines.length) return;
   wallsDrawn = document.createElement('canvas'); wallsDrawn.width = MW; wallsDrawn.height = MH; const c = wallsDrawn.getContext('2d');
   c.strokeStyle = '#1d1d1f'; c.lineWidth = 1.5; c.beginPath(); wallLines.forEach(l => { c.moveTo(mx(l[0]), mz(l[1])); c.lineTo(mx(l[2]), mz(l[3])); }); c.stroke();
+  c.strokeStyle = '#fff'; c.lineWidth = Math.max(3, BLENDER.WIDE * sc); OPENINGS.forEach(o => { c.beginPath(); c.moveTo(mx(o.x - o.dx * 0.1), mz(o.z - o.dz * 0.1)); c.lineTo(mx(o.x + o.dx * (o.len + 0.1)), mz(o.z + o.dz * (o.len + 0.1))); c.stroke(); });
 }
 function mood(dt) {                              // every room can be darker or brighter, and a Blender space can have its own background colour
   const r = curRoom || startRoom, k = dt ? Math.min(1, dt * 2) : 1;
@@ -831,7 +834,7 @@ function wallBetween(x0, z0, x1, z1) {         // does a wall stand between a sp
   const dx = x1 - x0, dz = z1 - z0;
   if (wallLines.some(l => {                       // not the wall that a speaker itself is built into
     const ex = l[2] - l[0], ez = l[3] - l[1], d = dx * ez - dz * ex; if (Math.abs(d) < 1e-9) return false;
-    const t = ((l[0] - x0) * ez - (l[1] - z0) * ex) / d, u = ((l[0] - x0) * dz - (l[1] - z0) * dx) / d, far = t * Math.hypot(dx, dz); return t > 0 && t < 1 && u >= 0 && u <= 1 && far > 0.2 && Math.hypot(dx, dz) - far > 0.5;
+    const t = ((l[0] - x0) * ez - (l[1] - z0) * ex) / d, u = ((l[0] - x0) * dz - (l[1] - z0) * dx) / d, far = t * Math.hypot(dx, dz); return t > 0 && t < 1 && u >= 0 && u <= 1 && !GROUND.isOpen(x0 + dx * t, z0 + dz * t) && far > 0.2 && Math.hypot(dx, dz) - far > 0.5;
   })) return true;
   return wallSolids.some(o => {
     let t0 = 0, t1 = 1;

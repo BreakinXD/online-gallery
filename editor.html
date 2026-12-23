@@ -134,10 +134,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
-<script src="config.js?v=9"></script>
-<script src="cloud.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script src="cloud.js?v=10"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=9"></script>
+<script src="files.js?v=10"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -166,6 +166,7 @@ function serialize(d) {
 }
 function setStatus(t) { $('status').textContent = t; }
 function touch() {
+  refit();
   try { localStorage.setItem(CLOUD.draftKey, serialize(data)); localStorage.setItem(CLOUD.draftKey + '-time', new Date().toLocaleString()); } catch (e) {}
   setStatus(CLOUD.id ? 'Draft saved in this browser. Press "Save online" to keep it in your account.' : 'Draft saved in this browser. Use "Save file" to download it.');
   draw(); showSize();
@@ -186,7 +187,7 @@ function doorStatus(r, d) {
   const [px, pz] = doorWorld(r, d), T = 0.15;
   const other = data.rooms.find(o => o !== r && px >= o.x - o.w / 2 - T && px <= o.x + o.w / 2 + T && pz >= o.z - o.d / 2 - T && pz <= o.z + o.d / 2 + T);
   if (!other) return 'No room behind this doorway.';
-  if (other.free) return '';                    // a space from Blender has its own openings
+  if (other.free) return (other.openings || []).some(o => !o.lost && o.to === r.id && o.wall2 === d.wall && Math.abs(o.at2 - d.at) < 0.3) || clearAt(other, px + (px - r.x > 0 ? 1 : -1) * (d.wall === 'left' || d.wall === 'right' ? 1 : 0), pz + (pz - r.z > 0 ? 1 : -1) * (d.wall === 'back' || d.wall === 'front' ? 1 : 0)) !== null ? '' : 'The Blender space behind has a wall here. Remove this doorway and add it again with the Doorway tool.';
   const ok = other.doors.some(dd => { const [qx, qz] = doorWorld(other, dd); return Math.hypot(qx - px, qz - pz) < 0.3; });
   return ok ? '' : 'The room behind (' + other.name + ') has no matching doorway.';
 }
@@ -266,7 +267,10 @@ function draw() {
   g.font = 'bold 11px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   Object.keys(stops).forEach(id => { const r = data.rooms.find(q => q.id === id), t = stops[id].join(','), w = g.measureText(t).width + 10; g.fillStyle = '#2a6fdb'; g.fillRect(sx(r.x) - w / 2, sz(r.z) - 8, w, 16); g.fillStyle = '#fff'; g.fillText(t, sx(r.x), sz(r.z)); });
   g.textAlign = 'start'; g.textBaseline = 'alphabetic';
-  if (tool === 'door' && hover) {
+  const band = (r, o, colour) => { g.strokeStyle = colour; g.lineWidth = BLENDER.WIDE * view.s; g.beginPath(); g.moveTo(sx(r.x + o.x - o.dx * 0.1), sz(r.z + o.z - o.dz * 0.1)); g.lineTo(sx(r.x + o.x + o.dx * (o.len + 0.1)), sz(r.z + o.z + o.dz * (o.len + 0.1))); g.stroke(); };
+  if (typeof BLENDER !== 'undefined') data.rooms.forEach(r => (r.openings || []).forEach(o => band(r, o, o.lost ? '#d6322a' : '#bcd9b4')));
+  if (tool === 'door' && hover && hover.cut) band(hover.cut.r, hover.cut.o, 'rgba(42,111,219,.6)');
+  else if (tool === 'door' && hover) {
     const q = doorWorld(hover.r, {wall: hover.wall, at: hover.at}), horiz = hover.wall === 'back' || hover.wall === 'front', a = DW / 2 * view.s;
     g.strokeStyle = '#2a6fdb'; g.lineWidth = 6; g.beginPath();
     if (horiz) { g.moveTo(sx(q[0]) - a, sz(q[1])); g.lineTo(sx(q[0]) + a, sz(q[1])); } else { g.moveTo(sx(q[0]), sz(q[1]) - a); g.lineTo(sx(q[0]), sz(q[1]) + a); }
@@ -294,7 +298,7 @@ cv.addEventListener('pointerdown', e => {
   else { drag = {type: 'pan', px, py}; cv.classList.add('dragging'); }
 });
 cv.addEventListener('pointermove', e => {
-  if (!drag) { if (tool === 'door') { const [hx, hy] = pos(e); hover = wallHit(wx(hx), wz(hy)); draw(); } return; }
+  if (!drag) { if (tool === 'door') { const [hx, hy] = pos(e); const x = wx(hx), z = wz(hy), c = openingNear(x, z) || openingFor(x, z, Math.max(0.6, 14 / view.s)); hover = c && c.o ? {cut: c} : c ? null : wallHit(x, z); draw(); } return; }
   const [px, py] = pos(e);
   if (drag.type === 'speaker') {
     const r = drag.r, sp = drag.sp; sp.x = num(Math.round((wx(px) - r.x) * 4) / 4, -(r.w / 2 - 0.5), r.w / 2 - 0.5); sp.z = num(Math.round((wz(py) - r.z) * 4) / 4, -(r.d / 2 - 0.5), r.d / 2 - 0.5);
@@ -320,7 +324,7 @@ cv.addEventListener('pointermove', e => {
     touch(); panelWork();
   } else if (drag.type === 'pan') { view.x -= (px - drag.px) / view.s; view.z -= (py - drag.py) / view.s; drag.px = px; drag.py = py; draw(); }
 });
-const endDrag = () => { drag = null; cv.classList.remove('dragging'); };
+const endDrag = () => { if (drag && drag.type === 'room') panelRoom(); drag = null; cv.classList.remove('dragging'); };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 cv.addEventListener('wheel', e => {
   e.preventDefault(); const [px, py] = pos(e), x = wx(px), z = wz(py);
@@ -417,7 +421,7 @@ function panelRoom() {
   $('wtBody').oninput = ev => { wt().body = ev.target.value; wtClean(); };
   $('wtWall').onchange = ev => { if (r.text) { r.text.wall = ev.target.value; touch(); } };
   $('wtAt').oninput = ev => { const v = parseFloat(ev.target.value); if (r.text && !isNaN(v)) { r.text.at = v; touch(); } };
-  $('connect').onclick = () => { const n = connectRoom(r); drawDoorRows(); touch(); setStatus(n ? 'Added ' + n + ' doorway(s).' : 'No new doorways were needed.'); };
+  $('connect').onclick = () => { const n = connectRoom(r) + data.rooms.filter(o => o.free && o !== r).reduce((k, o) => k + connectSpace(o, r).n, 0); drawDoorRows(); touch(); setStatus(n ? 'Added ' + n + ' doorway(s).' : 'No new doorways were needed.'); };
   $('wallStyle').onchange = ev => { if (ev.target.value === 'plain') delete r.wall; else r.wall = ev.target.value; panelRoom(); touch(); };
   $('wallImage').oninput = ev => { r.wallImage = ev.target.value; touch(); };
   $('wallScale').oninput = ev => { const v = parseFloat(ev.target.value); if (isNaN(v)) delete r.wallScale; else r.wallScale = v; touch(); };
@@ -498,7 +502,12 @@ function otherSide(r, d) {                      // the room behind a doorway, an
   }
   return null;
 }
+const roomName = id => (data.rooms.find(r => r.id === id) || {name: 'a room that is gone'}).name;
 function doorClick(x, z) {
+  const was = openingNear(x, z); if (was) { removeOpening(was.r, was.o); selRoom = was.r; panelRoom(); panelExhibition(); touch(); setStatus('Doorway removed.'); return; }
+  const cut = openingFor(x, z, Math.max(0.6, 14 / view.s));
+  if (typeof cut === 'string') return setStatus(cut);
+  if (cut) { addOpening(cut.r, cut.o); selRoom = cut.r; panelRoom(); touch(); setStatus('Doorway added from ' + cut.r.name + ' to ' + roomName(cut.o.to) + '. Click it again to remove it.'); return; }
   const h = wallHit(x, z); if (!h) return; let msg = '';
   const ex = h.r.doors.find(d => d.wall === h.wall && Math.abs(d.at - h.at) < DW / 2);
   if (ex) {
@@ -508,7 +517,7 @@ function doorClick(x, z) {
   } else {
     const d = {wall: h.wall, at: h.at}; h.r.doors.push(d); const s = otherSide(h.r, d);
     if (s && !s.o.doors.some(dd => dd.wall === s.wall && Math.abs(dd.at - s.at) < 0.3)) s.o.doors.push({wall: s.wall, at: Math.round(s.at * 4) / 4});
-    msg = s ? 'Doorway added, and a matching one in ' + s.o.name + '.' : doorStatus(h.r, d) ? 'Doorway added. There is no room behind it yet.' : 'Doorway added. It opens into your space from Blender, so check in Preview that its walls leave room there.';
+    msg = s ? 'Doorway added, and a matching one in ' + s.o.name + '.' : 'Doorway added. There is no room behind it yet.';
   }
   selRoom = h.r; panelRoom(); touch(); setStatus(msg);
 }
@@ -531,6 +540,89 @@ function connectRoom(r) {                       // add matching doorways whereve
     });
   });
   return n;
+}
+// ---- Doorways through the walls of Blender spaces: a straight passage from one room to the next (blender.js cuts the hole) ----
+// The height of the floor when someone can stand here in this room, otherwise null
+function clearAt(r, x, z) {
+  if (!r.free) return Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2 ? 0 : null;
+  const s = spaces[r.model]; if (!s) return null;
+  const fx = x - r.x - r.shift[0], fz = z - r.z - r.shift[1], y = s.ground.floor(fx, fz, r.start.y); return y !== null && Math.abs(y - r.start.y) < 1 && !s.ground.push(fx, fz, y) ? y : null;
+}
+const WALLOF = (dx, dz) => dx > 0 ? 'left' : dx < 0 ? 'right' : dz > 0 ? 'back' : 'front';      // the wall you come through when you enter a room in this direction
+function makeOpening(r, px, pz, dx, dz) {        // from the wall point px, pz of space r in the direction dx, dz to the first room behind it. A text: why it is not possible
+  const wide = (o, x, z) => { const a = clearAt(o, x - dz * 0.8, z + dx * 0.8), b = clearAt(o, x, z), c = clearAt(o, x + dz * 0.8, z - dx * 0.8); return a !== null && b !== null && c !== null && Math.abs(a - b) < 0.4 && Math.abs(c - b) < 0.4 ? b : null; };
+  let a = null, b = null, y = 0, y2 = 0, to = null; const gap = BLENDER.R - 0.02;
+  for (let t = 0; t < 4 && a === null; t += 0.05) { const f = wide(r, px - dx * t, pz - dz * t); if (f !== null) { a = t - gap; y = f; } }
+  if (a === null) return 'There is no free floor in ' + r.name + ' in front of this wall.';
+  for (let t = 0.05; t < 10 && !to; t += 0.05) for (const o of data.rooms) {
+    const x = px + dx * t, z = pz + dz * t, f = wide(o, x, z); if (f === null) continue;
+    to = o; y2 = f; b = t - gap;
+    if (!o.free) b = dx ? Math.abs((dx > 0 ? o.x - o.w / 2 : o.x + o.w / 2) - px) : Math.abs((dz > 0 ? o.z - o.d / 2 : o.z + o.d / 2) - pz);
+    break;
+  }
+  if (!to) return 'There is no room with a floor behind this wall. Drag another room next to it first.';
+  const len = a + b, q = v => Math.round(v * 1000) / 1000; if (len < 0.05) return 'There is no wall here.';
+  if (Math.abs(y2 - y) > len * 0.8) return 'The floors on both sides are at different heights (' + q(Math.abs(y2 - y)) + ' m), which is too steep for a doorway.';
+  const o = {to: to.id, px: q(px - r.x), pz: q(pz - r.z), x: q(px - dx * a - r.x), z: q(pz - dz * a - r.z), dx, dz, len: q(len), y: q(y), y2: q(y2)};
+  if (!to.free) { o.wall2 = WALLOF(dx, dz); o.at2 = q(dx ? pz - to.z : px - to.x); if (Math.abs(o.at2) > (dx ? to.d : to.w) / 2 - DW / 2 - 0.3) return 'This is too close to the corner of ' + to.name + '.'; }
+  return o;
+}
+function openingFor(x, z, tol) {                 // the doorway that belongs to a click on the plan, or a text, or null when no Blender wall is near
+  const round = v => Math.round(v * 4) / 4; let best = null, near = null;
+  data.rooms.forEach(r => { const s = r.free && spaces[r.model]; if (s) s.lines.forEach(l => {
+    const ax = r.x + r.shift[0] + l[0], az = r.z + r.shift[1] + l[1], ex = l[2] - l[0], ez = l[3] - l[1], n = Math.hypot(ex, ez), k = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (n * n))), qx = ax + ex * k, qz = az + ez * k, d = Math.hypot(x - qx, z - qz);
+    if (d < tol && (!near || d < near.d - 0.01)) near = {r, d, x: qx, z: qz, nx: -ez / n, nz: ex / n};
+  }); });
+  const h = wallNear(x, z, tol), tries = [], plain = h && (!near || h.dist < near.d);
+  if (plain) {         // a wall of a plain room: is there a Blender space behind it?
+    const [wx1, wz1] = doorWorld(h.r, {wall: h.wall, at: Math.round(h.at * 2) / 2}), d = {left: [1, 0], right: [-1, 0], back: [0, 1], front: [0, -1]}[h.wall];
+    data.rooms.filter(r => r.free && Math.abs(wx1 - r.x) < r.w / 2 + 3 && Math.abs(wz1 - r.z) < r.d / 2 + 3).forEach(r => tries.push([r, wx1, wz1, d[0], d[1], 1]));
+    if (!tries.length) return null;
+  } else if (near) [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dz]) => { const along = Math.abs(dx * near.nx + dz * near.nz); if (along > 0.35) tries.push([near.r, dx ? near.x : round(near.x), dx ? round(near.z) : near.z, dx, dz, along]); });
+  else return null;
+  let why = null;
+  tries.forEach(([r, px, pz, dx, dz, along]) => { const o = makeOpening(r, px, pz, dx, dz); if (typeof o === 'string') { why = why && /no free floor/.test(o) ? why : o; return; } if (plain && o.to !== h.r.id) return; if (!best || o.len / along < best.score) best = {r, o, score: o.len / along}; });
+  return best || (plain && otherSide(h.r, {wall: h.wall, at: h.at}) ? null : why);
+}
+const openingSpot = (r, o) => [r.x + o.x + o.dx * o.len / 2, r.z + o.z + o.dz * o.len / 2];
+function openingNear(x, z) {                     // an existing doorway under the pointer
+  for (const r of data.rooms) for (const o of r.openings || []) { const t = (x - r.x - o.x) * o.dx + (z - r.z - o.z) * o.dz, s = (z - r.z - o.z) * o.dx - (x - r.x - o.x) * o.dz; if (t > -0.4 && t < o.len + 0.4 && Math.abs(s) < 1.1) return {r, o}; }
+  return null;
+}
+function dropDoor(o) { const t = data.rooms.find(q => q.id === o.to); if (t && o.wall2) t.doors = t.doors.filter(d => !(d.wall === o.wall2 && Math.abs(d.at - o.at2) < 0.3)); }
+function addDoor(o) { const t = data.rooms.find(q => q.id === o.to); if (t && o.wall2 && !t.doors.some(d => d.wall === o.wall2 && Math.abs(d.at - o.at2) < 0.3)) t.doors.push({wall: o.wall2, at: o.at2}); }
+function addOpening(r, o) { r.openings = (r.openings || []).concat(o); addDoor(o); }
+function removeOpening(r, o) { r.openings = r.openings.filter(q => q !== o); if (!r.openings.length) delete r.openings; dropDoor(o); }
+let fitted = '';
+function refit() {                               // after a room moved or a file was replaced, the doorways follow
+  const list = data.rooms.filter(r => r.openings); if (!list.length) return;
+  const now = JSON.stringify(data.rooms.map(r => [r.id, r.x, r.z, r.w, r.d, r.doors, r.model, r.shift, !!spaces[r.model], r.openings])); if (now === fitted) return;
+  list.forEach(r => { if (!spaces[r.model]) return; [...r.openings].forEach(o => {
+    const t = data.rooms.find(q => q.id === o.to); if (!t) return removeOpening(r, o);
+    if (t.free && !spaces[t.model]) return;
+    if (o.wall2 && !o.lost && !t.doors.some(d => d.wall === o.wall2 && Math.abs(d.at - o.at2) < 0.3)) return removeOpening(r, o);      // someone removed the doorway in the plain room
+    const n = makeOpening(r, r.x + o.px, r.z + o.pz, o.dx, o.dz);
+    if (typeof n === 'string') { if (!o.lost) dropDoor(o); o.lost = n; return; }
+    if (!o.lost) dropDoor(o); ['wall2', 'at2', 'lost'].forEach(k => { delete o[k]; }); Object.assign(o, n); addDoor(o);
+  }); });
+  fitted = JSON.stringify(data.rooms.map(r => [r.id, r.x, r.z, r.w, r.d, r.doors, r.model, r.shift, !!spaces[r.model], r.openings]));
+}
+function connectSpace(r, only) {                       // a doorway to every room that stands close to this one, as near to the middle as possible and not through a work
+  let n = 0, why = '';
+  data.rooms.forEach(o => {
+    if (o === r || only && o !== only || data.rooms.some(q => (q.openings || []).some(p => !p.lost && (q === r && p.to === o.id || q === o && p.to === r.id)))) return;
+    const a = r.free ? r : o, b = r.free ? o : r;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const gap = dx ? Math.abs(b.x - a.x) - (a.w + b.w) / 2 : Math.abs(b.z - a.z) - (a.d + b.d) / 2; if (dx ? (b.x - a.x) * dx <= 0 : (b.z - a.z) * dz <= 0) continue; if (gap > 2 || gap < -1) continue;
+      const lo = dx ? Math.max(a.z - a.d / 2, b.z - b.d / 2) : Math.max(a.x - a.w / 2, b.x - b.w / 2), hi = dx ? Math.min(a.z + a.d / 2, b.z + b.d / 2) : Math.min(a.x + a.w / 2, b.x + b.w / 2), mid = Math.round((lo + hi) * 2) / 4, edge = dx ? a.x + dx * a.w / 2 : a.z + dz * a.d / 2;
+      for (const part of [1, 0.6]) for (let i = 0; i * 0.5 < (hi - lo) / 2 - 1; i++) for (const k of i ? [1, -1] : [1]) {
+        const c = mid + k * i * 0.5, m = makeOpening(a, dx ? edge : c, dx ? c : edge, dx, dz); if (typeof m === 'string') { why = m; continue; } if (m.to !== b.id) continue;
+        const hit = data.art.some(w => { const p = workPos(w), t = (p[0] - a.x - m.x) * dx + (p[1] - a.z - m.z) * dz, s = dx ? p[1] - c : p[0] - c; return t > -1 && t < m.len + 1 && Math.abs(s) < (1.4 + 0.65 * (w.type === 'sculpture' && !w.node ? 1 : w.h || 1.4)) * part; }); if (hit) { why = 'The works on the wall leave no space for a doorway.'; continue; }
+        addOpening(a, m); n++; return;
+      }
+    }
+  });
+  return {n, why};
 }
 function setTool(t) {
   tool = t; hover = null; $('toolSel').classList.toggle('on', t === 'select'); $('toolDoor').classList.toggle('on', t === 'door'); cv.classList.toggle('door', t === 'door');
@@ -572,7 +664,7 @@ function delRoom() {
 const spaces = {};                              // model file -> its floors and wall lines, in the positions of the file
 let threeReady = null;
 const loadScript = src => new Promise((res, rej) => { const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = () => rej(new Error('The 3D code could not be loaded. Check your connection and try again.')); document.head.appendChild(e); });
-function needThree() { return threeReady || (threeReady = loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js').then(() => loadScript('GLTFLoader.js')).then(() => loadScript('blender.js?v=9')).catch(e => { threeReady = null; throw e; })); }
+function needThree() { return threeReady || (threeReady = loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js').then(() => loadScript('GLTFLoader.js')).then(() => loadScript('blender.js?v=10')).catch(e => { threeReady = null; throw e; })); }
 async function readSpace(blob) {
   await needThree(); const buf = await blob.arrayBuffer();
   const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(buf, '', res, e => rej(new Error('This model could not be read: ' + (e && e.message || e)))));
@@ -586,7 +678,7 @@ async function readSpace(blob) {
 }
 async function loadSpaces() {
   for (const r of data.rooms) if (r.free && r.model && !spaces[r.model]) {
-    try { const b = await getBlob(r.model); if (b) { spaces[r.model] = await readSpace(b); draw(); } else setStatus(r.model + ' was not found.'); } catch (e) { setStatus(e.message); }
+    try { const b = await getBlob(r.model); if (b) { spaces[r.model] = await readSpace(b); fitted = ''; refit(); draw(); } else setStatus(r.model + ' was not found.'); } catch (e) { setStatus(e.message); }
   }
 }
 function floorAt(r, x, z, y) { const s = spaces[r.model], from = y !== undefined ? y : r.start ? r.start.y : 0, f = s ? s.ground.floor(x - r.shift[0], z - r.shift[1], from) : null; return Math.round((f !== null ? f : from) * 100) / 100; }
@@ -670,9 +762,9 @@ $('addSpace').onclick = async () => {
         await keepSpace(c, path);
         const right = Math.max(...data.rooms.map(r => r.x + r.w / 2)), w = Math.ceil((b.max.x - b.min.x) * 10) / 10;
         if (whole) { data.rooms = []; data.art = []; data.exhibition.path = []; delete data.exhibition.start; }
-        const r = {id: newId('space'), name: 'My space', x: whole ? 0 : Math.round((right + w / 2) * 100) / 100, z: 0, free: true, color: '#e9eaec', doors: [], speakers: []};
+        const r = {id: newId('space'), name: c.name.replace(/\.glb$/, '').replace(/-/g, ' ').replace(/^./, m => m.toUpperCase()), x: whole ? 0 : Math.round((right + w / 2) * 100) / 100, z: 0, free: true, color: '#e9eaec', doors: [], speakers: []};
         data.rooms.push(r); const n = await fillSpace(r, path, c.space); selRoom = r; selWork = null; refreshFiles(); refresh(); fit(); touch();
-        setStatus(spaceReport(r, c.space, n, c.note) + (whole ? '' : ' To let people walk in, drag it against a room and make a doorway in that room with the Doorway tool.'));
+        setStatus(spaceReport(r, c.space, n, c.note) + (whole ? '' : ' Drag it against another room and press "Connect to the rooms next to it".'));
       } catch (e) { setStatus(e.message); }
     };
     if (empty) return add(true);
@@ -686,6 +778,10 @@ function panelSpace(r) {
     <p class="hint">This space comes from Blender (${esc(r.model)}): ${r.w} x ${r.d} m. Shapes and materials are changed in Blender. Sound, lamps, works and labels are changed here, and stay when you replace the file.</p>
     <div class="bar"><button id="swapSpace">Replace the Blender file...</button></div>
     <div class="warn" id="ovl"></div>
+    <h4>Doorways (${(r.openings || []).length})</h4>
+    <div class="hint">Drag rooms next to each other, then press Connect. Or use the Doorway tool above the plan and click on a wall: it cuts the hole for you. Click a doorway again to remove it.</div>
+    ${(r.openings || []).map((o, i) => `<div class="frow"><span>To ${esc(roomName(o.to))}${o.lost ? `<div class="warn">${esc(o.lost)}</div>` : ''}</span><button data-cut="${i}" aria-label="Remove doorway">x</button></div>`).join('')}
+    <div class="bar" style="margin-top:8px"><button id="connectSpace">Connect to the rooms next to it</button></div>
     <h4>Light</h4>
     <label>Brightness: <b id="lightTxt"></b> <input id="roomLight" type="range" min="0" max="150" step="5"></label>
     <div class="hint">0% is dark, lit only by the lamps. Pictures and videos you add glow in the dark.</div>
@@ -700,6 +796,8 @@ function panelSpace(r) {
   $('baked').onchange = e => { if (e.target.checked) r.baked = true; else delete r.baked; touch(); };
   $('skyCol').oninput = e => { r.sky = e.target.value; touch(); };
   $('delRoom').onclick = delRoom;
+  $('roomBox').querySelectorAll('[data-cut]').forEach(b => b.onclick = () => { removeOpening(r, r.openings[+b.dataset.cut]); panelRoom(); touch(); });
+  $('connectSpace').onclick = () => { const c = connectSpace(r); panelRoom(); touch(); setStatus(c.n ? 'Added ' + c.n + ' doorway(s).' : 'No new doorway was added. ' + (c.why || 'Drag a room next to this one first.')); };
   $('swapSpace').onclick = async () => {
     try { const c = await chooseSpace(); if (!c) return; const path = r.model; await keepSpace(c, path); const n = await fillSpace(r, path, c.space); selWork = null; refreshFiles(); refresh(); touch(); setStatus(spaceReport(r, c.space, n, c.note)); } catch (e) { setStatus(e.message); }
   };

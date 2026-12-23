@@ -32,7 +32,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `talks.js`, `blender.js`, `account.js` or `account.css`: raise the number in `?v=9` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `talks.js`, `blender.js`, `account.js` or `account.css`: raise the number in `?v=10` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 
@@ -220,11 +220,13 @@ In the editor, under Rooms, press **Add a space from Blender...** and choose a `
 3. Point and spot lights become lamps. Area lights are not exported by Blender, and the sun is not used. Most materials keep only their colour, picture and glow. For the most beautiful light, bake it into the textures and tick **The light is baked** in the editor.
 4. File > Export > glTF 2.0, format **glTF Binary (.glb)**, with **Punctual Lights**, **Custom Properties** and **Apply Modifiers** on and **Compression** off. Aim for under 5 MB and 150,000 triangles; 25 MB is the most that can be stored.
 
+**Doorways:** drag the space against another room and press **Connect to the rooms next to it**, or click a wall with the **Doorway tool**. The gallery cuts a hole through the Blender wall and builds a short passage. Doorways follow when you move a room, and turn red when there is no room behind them any more.
+
 In the editor you can then change sound, lamps, brightness, background colour and labels, and add more works. **Replace the Blender file...** loads a newer version and keeps those changes.
 
 ## Things you can set by hand in exhibition.json
 
-Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `lighting` (`panels` or `spots`), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`, `light` (brightness, 1 is normal, 0 is dark), `lamps` (a list like `[{"x":0,"z":0,"y":3.8,"color":"#ff8800","power":1,"range":22}]`). `free`, `shift` and `start` belong to a space from Blender and are set by the editor.
+Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `lighting` (`panels` or `spots`), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`, `light` (brightness, 1 is normal, 0 is dark), `lamps` (a list like `[{"x":0,"z":0,"y":3.8,"color":"#ff8800","power":1,"range":22}]`). `free`, `shift`, `start` and `openings` belong to a space from Blender and are set by the editor.
 
 Exhibition: `cover` (the picture on the home screen, for example `"art/themonkbythesea.jpg"`, otherwise the first picture is used), `online` (`false` turns other visitors off), `trackers` (a list of tracker addresses, only for advanced use), `start` (the id of the first room), `wallSound` (0 to 1, default 0.5). Works: `plinth` (sculpture, in metres, none by default, so it stands on the floor), `turn` (degrees), `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `gallery.html`.
 
