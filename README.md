@@ -12,7 +12,8 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `exhibition.json`: your exhibition (rooms, works, texts). The editor writes this file.
 - `art`, `music`, `video`, `models`: your image, sound, video and 3D files
 - `GLTFLoader.js`: loads 3D models
-- `net.js`: lets visitors see each other (loaded only when someone enters)
+- `net.js`: connects visitors to each other (loaded only when someone enters)
+- `visitors.js`: visitor names, looks and figures, and the groups of 20, used by `gallery.html`
 - `my.html`: log in, and see, publish and delete your online exhibitions
 - `privacy.html`: the privacy policy, which Google log in requires. Keep it true when the site starts keeping something new
 - `works.html`: where artists upload their works and send them to an exhibition
@@ -25,13 +26,14 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `account.js` or `account.css`: raise the number in `?v=6` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `visitors.js`, `account.js` or `account.css`: raise the number in `?v=6` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 
 - W A S D: walk (Shift to walk faster). Mouse: look around. Touch screens: drag to look, use the buttons to walk.
 - Click a work: open its label. Esc: close it and release the mouse.
 - M: show or hide the map. N: turn the music off and on.
+- O: see who is here, hide someone, or change your look. V: hide or show all other visitors.
 
 ## Using the editor
 
@@ -63,7 +65,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - A loading bar shows how many images and models have loaded, on the start screen and as a thin line at the top of the screen afterwards. The Enter button is ready as soon as the rooms are built, and pictures appear as they arrive.
 - **Quality** is Low, Medium or High, and the button in the top-left corner (or the **Q** key) switches between Auto, Low, Medium and High. The choice is remembered.
 - **Auto** picks a level from the device (memory, processor cores, phone or computer, and the graphics chip), and a computer that only renders in software starts on Low. If the gallery then runs slowly for a few seconds, it lowers the quality by one step and says so.
-- What changes: sharpness (render size), the number of real lights (4, 2 or 1), the glow behind spotlights, how close you must be for a video to play, how many other visitors are shown (12, 8 or 6), and how far you can see.
+- What changes: sharpness (render size), the number of real lights (4, 2 or 1), the glow behind spotlights, how close you must be for a video to play, how many other visitors are drawn, nearest first (19, 14 or 8), and how far you can see.
 - You can share a link with a quality built in, for example `gallery.html?quality=low`.
 
 ## Simple version (lite mode)
@@ -78,12 +80,15 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 
 ## Online visitors
 
-When visitors enter, they type a name. Everyone who is in the gallery at the same time appears to the others as a stick figure with their name above the head, and the top-left corner shows how many people are online. In the editor, the Exhibition section has a switch to turn this off.
+When visitors enter, they type a name and choose a look (skin, hair, clothes, colours, and glasses, a beret or a scarf). Everyone who is in the gallery at the same time appears to the others as a walking figure with their name above the head. The **Online** button in the top-left corner shows how many people are here and opens the list. In the editor, the Exhibition section has a switch to turn this off.
 
 - It needs no server: visitors connect directly to each other (peer to peer) and find each other through free public trackers. `net.js` is the Trystero library (MIT licence) bundled into one file.
-- Up to 12 people are shown at once. Visitors pass on who they can see, so everyone sees everyone even when some connections fail.
+- **Groups of 20:** up to 20 people share a gallery. When it is full, the next visitor starts group 2 and is told so. Nobody is kept out, but people in different groups do not see each other. Without a server the limit is approximate: if many people arrive in the same seconds, a group can end up one or two over or under. The number is `LIMIT` at the top of `visitors.js`.
+- **Names are checked** before entering, and again by everyone who receives them: 2 to 16 characters, letters of any alphabet, no insults (an English list), and no names like Admin, Owner or Jury. A name that fails is shown as Guest. If two people use the same name, the later one gets a number, like Ana (2). Names are not reserved for an account, so a person can use your name when you are not there.
+- **Hiding:** in the list you can hide one person or everyone. It changes only what you see. A person who reloads the page counts as new.
+- Visitors pass on who they can see, so everyone sees everyone even when some connections fail. People you only see through others move a little less smoothly.
 - Preview mode has its own separate room, so your private tests never show up in the public gallery.
-- Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), names are not checked or moderated yet, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
+- Good to know: connected visitors can technically learn each other's internet address (that is how direct connections work), someone with technical skills can still send false visitors, and a few very strict networks (some offices and schools) block this kind of connection. Then the gallery simply works without other visitors.
 
 ## Accounts and online exhibitions
 

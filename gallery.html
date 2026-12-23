@@ -13,7 +13,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d1d1f;font-family:sy
 canvas{display:block;touch-action:none}
 [hidden]{display:none!important}
 #start{position:fixed;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(24,24,26,.86);color:#f1f1ee}
-#start div{max-width:480px;max-height:100%;overflow:auto}
+#start>div{max-width:480px;max-height:100%;overflow:auto;padding:4px}
 #start .sub{font-size:18px;opacity:.8;margin:0 0 16px}
 #start h1{font:400 44px/1.1 "Iowan Old Style",Palatino,Georgia,serif;margin:0 0 14px}
 #start p,#start li{font-size:16px;line-height:1.5;margin:0 0 8px}
@@ -41,7 +41,31 @@ canvas{display:block;touch-action:none}
 #mute:hover{background:rgba(24,24,26,.85)}
 #mute:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 #room small{display:block;margin-top:4px;font:13px system-ui,sans-serif;opacity:.8}
-#online{position:fixed;left:16px;top:96px;z-index:1;padding:4px 10px;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;pointer-events:none}
+#online{position:fixed;left:16px;top:96px;z-index:1;padding:4px 10px;border:0;background:rgba(24,24,26,.65);color:#f1f1ee;font:13px system-ui,sans-serif;cursor:pointer}
+#online:hover{background:rgba(24,24,26,.85)}
+#people{position:fixed;left:16px;top:16px;z-index:4;width:min(340px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;padding:20px 22px;background:#f8f8f6;color:#1d1d1f;font-size:15px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#people h2{margin:0 40px 4px 0;font:400 24px/1.2 "Iowan Old Style",Palatino,Georgia,serif}
+#people p{margin:0 0 12px;color:#5b5b60;font-size:14px;line-height:1.45}
+#people ul{list-style:none;margin:0 0 14px;padding:0}
+#people li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid #e2e2de}
+#people li span{overflow-wrap:anywhere}
+.pb{font:14px system-ui,sans-serif;padding:7px 12px;border:1px solid #b9b9b4;background:none;color:inherit;cursor:pointer}
+.pb:hover{border-color:currentColor}
+#pClose{position:absolute;top:10px;right:12px;width:40px;height:40px;border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:#1d1d1f}
+#who{display:flex;gap:16px;align-items:flex-end;margin:0 0 8px}
+#face{flex:none;display:block;width:90px;height:150px;background:#d9dadc}
+#pLookBox #face{margin-top:14px}
+#who .nm{margin:0 0 10px}
+#whoBox{flex:1;min-width:0}
+#nameBad{color:#ffb4a8;font-size:14px;min-height:20px;margin:0 0 10px}
+#look{margin:12px 0 4px}
+#look div{display:flex;margin:0 0 8px}
+#look span{display:flex;flex-wrap:wrap;gap:7px}
+#look b{flex:0 0 100px;line-height:28px;font-weight:400;font-size:14px}
+#look button{height:28px;padding:0 9px;border:1px solid rgba(128,128,128,.7);background:none;color:inherit;font:13px system-ui,sans-serif;cursor:pointer}
+#look button.c{width:28px;padding:0;border-radius:50%}
+#look button[aria-pressed=true]{outline:2px solid #4f93f0;outline-offset:2px}
+#look button:focus-visible,.pb:focus-visible,#pClose:focus-visible,#online:focus-visible{outline:3px solid #6aa7ff;outline-offset:2px}
 #start .nm{display:block;margin:0 0 18px;font-size:14px}
 #start .nm input{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;font-size:16px;border:0;background:#f1f1ee;color:#1d1d1f}
 #loadbar{height:4px;background:#4a4a4f;margin:0 0 6px}
@@ -65,7 +89,7 @@ canvas{display:block;touch-action:none}
 <div id="dot" hidden></div>
 <div id="room"><span id="rn"></span><small id="rnext"></small></div>
 <button id="mute" hidden>Music on</button>
-<div id="online" hidden></div>
+<button id="online" title="See who is here (O)" hidden></button>
 <button id="qualHud" title="Change the quality (Q)">Quality: Auto</button>
 <button id="gbBtn" hidden>Guestbook</button>
 <div id="topbar" hidden></div>
@@ -80,10 +104,18 @@ canvas{display:block;touch-action:none}
   <ul>
     <li>W A S D to walk, Shift to walk faster</li>
     <li>Move the mouse (or drag with your finger) to look around</li>
-    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery</li>
+    <li>Esc releases the mouse, M shows or hides the map, N turns the music off and on, Q changes the quality, G opens the guestbook of a published gallery, O shows who is here, V hides or shows the other visitors</li>
     <li>The blue dotted line on the map is a suggested path</li>
   </ul>
-  <label class="nm" id="nameBox">Your name (other visitors see it above your head)<input id="myName" maxlength="16" autocomplete="off"></label>
+  <div id="who">
+    <canvas id="face" width="180" height="300" role="img" aria-label="Your figure"></canvas>
+    <div id="whoBox">
+      <label class="nm">Your name (other visitors see it above your head)<input id="myName" maxlength="16" autocomplete="off" aria-describedby="nameBad"></label>
+      <button class="pb" id="lookBtn" type="button" aria-expanded="false">Change your look</button> <button class="pb" id="lookRnd" type="button">Surprise me</button>
+    </div>
+  </div>
+  <div id="lookHome"><div id="look" hidden></div></div>
+  <div id="nameBad" role="alert"></div>
   <div id="loadbar"><i></i></div><div id="loadTxt">Loading the exhibition...</div>
   <button id="go" disabled>Loading...</button>
   <p class="lite" id="liteNote"><a href="lite.html">Simple version</a> (no 3D, for slow devices)</p>
@@ -99,6 +131,15 @@ canvas{display:block;touch-action:none}
   <dl><dt>Price</dt><dd id="price"></dd><dt>Contact</dt><dd id="contact"></dd></dl>
 </aside>
 
+<aside id="people" hidden role="dialog" aria-labelledby="pTitle">
+  <button id="pClose" aria-label="Close visitors">×</button>
+  <h2 id="pTitle">Visitors</h2>
+  <p id="pNote"></p>
+  <ul id="pList"></ul>
+  <button class="pb" id="pAll"></button> <button class="pb" id="pLook" aria-expanded="false">Change your look</button>
+  <div id="pLookBox"></div>
+</aside>
+
 <aside id="book" hidden role="dialog" aria-label="Guestbook"><div id="guestbook"></div><button id="gbClose" aria-label="Close guestbook">×</button></aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -106,6 +147,7 @@ canvas{display:block;touch-action:none}
 <script src="config.js?v=6"></script>
 <script src="cloud.js?v=6"></script>
 <script src="guestbook.js?v=6"></script>
+<script src="visitors.js?v=6"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -179,9 +221,9 @@ function toast(t) { const e = $('toast'); e.textContent = t; e.hidden = false; c
 
 // ---- Quality: low, medium or high ----
 const Q = {
-  low: {pr: 0.8, lamps: 1, glow: false, vr: 6, peers: 6, far: 35},
-  medium: {pr: 1, lamps: 2, glow: true, vr: 9, peers: 8, far: 50},
-  high: {pr: Math.min(devicePixelRatio, 2), lamps: 4, glow: true, vr: 12, peers: 12, far: 60}
+  low: {pr: 0.8, lamps: 1, glow: false, vr: 6, peers: 8, far: 35},
+  medium: {pr: 1, lamps: 2, glow: true, vr: 9, peers: 14, far: 50},
+  high: {pr: Math.min(devicePixelRatio, 2), lamps: 4, glow: true, vr: 12, peers: 19, far: 60}
 };
 const cap = t => t[0].toUpperCase() + t.slice(1);
 function autoLevel() {                          // a guess from the device: memory, processor cores, phone or not, and the graphics chip
@@ -503,7 +545,7 @@ ROOMS.forEach(room => {
 const keys = {};
 let yaw = 0, pitch = 0, locked = false, drag = false, moved = 0, lx = 0, ly = 0, infoOpen = false;
 
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') closeBook(); });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (e.code === 'Escape') closeInfo(); if (e.code === 'KeyM') $('map').hidden = !$('map').hidden; if (e.code === 'KeyN' && AC) setMusic(!musicOn); if (e.code === 'KeyQ') cycleQuality(); if (e.code === 'KeyG' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openBook(); } if (e.code === 'Escape') { closeBook(); closePeople(); } if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey) $('people').hidden ? openPeople() : closePeople(); if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && meeting) hideEveryone(!hideAll); });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 function lockMouse() { try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -539,7 +581,7 @@ let bookOpen = false;
 function openBook() {
   if ($('gbBtn').hidden || !$('start').hidden) return;
   if (document.exitPointerLock) document.exitPointerLock();
-  closeInfo(); for (const k in keys) keys[k] = false;
+  closeInfo(); closePeople(); for (const k in keys) keys[k] = false;
   $('book').hidden = false; bookOpen = true; $('gbClose').focus();
 }
 function closeBook() { if (!bookOpen) return; $('book').hidden = true; bookOpen = false; $('gbBtn').blur(); }
@@ -548,7 +590,7 @@ $('gbClose').addEventListener('click', closeBook);
 $('book').addEventListener('keydown', e => { if (e.code === 'Escape') closeBook(); e.stopPropagation(); });        // typing must not walk around or switch the music
 if (SHOW && CLOUD.showing) GUESTBOOK.open($('guestbook'), CLOUD.showing, {page: 'gallery.html?show=' + SHOW, ready: () => { $('gbBtn').hidden = false; },
   counted: n => { $('gbBtn').textContent = 'Guestbook' + (n ? ' (' + n + ')' : ''); }});
-$('go').addEventListener('click', () => { $('start').hidden = true; startAudio(); startNet(); lockMouse(); });
+$('go').addEventListener('click', () => { if (!nameOk()) return; $('start').hidden = true; startAudio(); startNet(); lockMouse(); });
 
 document.querySelectorAll('#pad button').forEach(b => {
   const k = b.dataset.k;
@@ -718,78 +760,111 @@ function videoUpdate() {                       // video screens play (and make s
   });
 }
 
-// ---- Other visitors: peer to peer, no server. Each one appears as a stick figure with a name above the head. ----
-const others = {}, direct = {}, gone = {}, preview = location.search.indexOf('preview') >= 0, myId = Math.random().toString(36).slice(2, 10);
-let netSend = null, relSend = null, myName = 'Guest';
-try { $('myName').value = localStorage.getItem('gallery-name') || 'Guest' + Math.floor(100 + Math.random() * 900); } catch (e) { $('myName').value = 'Guest' + Math.floor(100 + Math.random() * 900); }
-if (EXHIBITION.online === false) $('nameBox').hidden = true;
-function nameTag(text) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const q = c.getContext('2d');
-  q.font = 'bold 30px system-ui,sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle';
-  const w = Math.min(244, q.measureText(text).width + 24); q.fillStyle = 'rgba(24,24,26,0.78)'; q.fillRect(128 - w / 2, 8, w, 48); q.fillStyle = '#fff'; q.fillText(text, 128, 33, 232);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true})); sp.scale.set(1.0, 0.25, 1); sp.position.y = 2.0; return sp;
+// ---- Other visitors: peer to peer, no server (visitors.js). Each one appears as a figure with a name above the head. ----
+const preview = location.search.indexOf('preview') >= 0, online = EXHIBITION.online !== false;
+const figures = Object.create(null), hiddenOnes = new Set();     // figures: the visitors that are drawn right now
+let meeting = null, hideAll = false, myLook = VISITORS.randomLook();
+const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, kept = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+$('myName').value = kept('gallery-name') || 'Guest' + Math.floor(100 + Math.random() * 900);
+if (kept('gallery-look')) myLook = VISITORS.safeLook(kept('gallery-look'));
+function nameOk() {
+  const bad = online ? VISITORS.nameProblem($('myName').value) : ''; $('nameBad').textContent = bad;
+  if (bad) $('myName').focus(); return !bad;
 }
-function stickman() {
-  const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({color: 0x26262a});
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), m); head.position.y = 1.62; g.add(head);
-  const limb = (x0, y0, x1, y1) => { const dx = x1 - x0, dy = y1 - y0, c = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, Math.hypot(dx, dy), 6), m); c.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); c.rotation.z = Math.atan2(-dx, dy); g.add(c); };
-  limb(0, 1.5, 0, 0.92); limb(0, 1.4, -0.3, 1.0); limb(0, 1.4, 0.3, 1.0); limb(0, 0.92, -0.16, 0); limb(0, 0.92, 0.16, 0);
-  return g;
+$('myName').addEventListener('input', () => { if ($('nameBad').textContent) nameOk(); });
+$('myName').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+
+function setLook(l) {
+  myLook = VISITORS.safeLook(l); keep('gallery-look', myLook); if (meeting) meeting.wear(myLook);
+  VISITORS.portrait(renderer, myLook, $('face'));
+  $('look').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', myLook[b.dataset.part] === b.dataset.pick));
 }
-const updateOnline = () => { $('online').textContent = 'Online: ' + (Object.keys(others).length + 1); };
-function dropAvatar(i) { const o = others[i]; if (o) { scene.remove(o.root); delete others[i]; updateOnline(); } }
-function seeAvatar(i, nm, x, z, yw, via) {
-  if (via === 'relay' && (gone[i] || 0) > performance.now()) return;
-  let o = others[i];
-  if (!o) {
-    if (Object.keys(others).length >= MAXPEERS) return;
-    const root = new THREE.Group(), body = stickman(), tag = nameTag(nm); root.add(body); root.add(tag); root.position.set(x, 0, z); body.rotation.y = yw; scene.add(root);
-    o = others[i] = {root, body, tag, name: nm, tx: x, tz: z, ty: yw}; updateOnline();
-  } else if (o.name !== nm) { o.root.remove(o.tag); o.tag.material.map.dispose(); o.tag = nameTag(nm); o.root.add(o.tag); o.name = nm; }
-  o.tx = x; o.tz = z; o.ty = yw; o.seen = performance.now(); o.via = via;
+VISITORS.PARTS.forEach((p, i) => {
+  const row = document.createElement('div'), name = document.createElement('b'), all = document.createElement('span'); name.textContent = p.name; row.append(name, all);
+  (p.colors || p.choices).forEach((c, k) => {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.part = i; b.dataset.pick = k;
+    if (p.colors) { b.className = 'c'; b.style.background = c; b.setAttribute('aria-label', p.name + ' ' + (k + 1)); } else b.textContent = c;
+    b.onclick = () => setLook(myLook.slice(0, i) + k + myLook.slice(i + 1)); all.append(b);
+  });
+  $('look').append(row);
+});
+$('lookBtn').onclick = () => { $('look').hidden = !$('look').hidden; $('lookBtn').setAttribute('aria-expanded', !$('look').hidden); };
+$('lookRnd').onclick = () => setLook(VISITORS.randomLook());
+if (online) setLook(myLook); else $('who').hidden = $('lookHome').hidden = $('nameBad').hidden = true;
+
+function openPeople() {
+  if (!meeting) return; if (document.exitPointerLock) document.exitPointerLock();
+  closeBook(); closeInfo(); $('people').hidden = false; showPeople(); $('pClose').focus();
 }
-const okMsg = d => d && typeof d === 'object' && [+d.x, +d.z, +d.y].every(isFinite) && Math.abs(+d.x) < 500 && Math.abs(+d.z) < 500;   // messages from others are never trusted
-const idOf = d => String(d.i || '').slice(0, 12), nameOf = d => String(d.n || 'Guest').slice(0, 16);
-function onPos(d, ctx) {                         // a visitor we are connected to directly
-  if (!okMsg(d)) return; const i = idOf(d); if (!i || i === myId) return;
-  direct[ctx.peerId] = i; seeAvatar(i, nameOf(d), +d.x, +d.z, +d.y, 'direct');
+function closePeople() { if ($('people').hidden) return; $('people').hidden = true; $('online').blur(); }
+$('online').onclick = openPeople; $('pClose').onclick = closePeople;
+$('pLook').onclick = () => { const open = $('look').hidden; $('look').hidden = !open; $('pLook').setAttribute('aria-expanded', open); };
+function hideEveryone(on) { hideAll = on; drawOthers(); showPeople(); toast(on ? 'Other visitors are hidden. Press V to see them again.' : 'You see the other visitors again.'); }
+$('pAll').onclick = () => hideEveryone(!hideAll);
+function showPeople() {                         // the number in the corner, and the list behind it
+  if (!meeting) return; const l = meeting.list();
+  $('online').hidden = false; $('online').textContent = 'Online: ' + (l.length + 1) + (hideAll ? ' (hidden)' : '');
+  if ($('people').hidden) return;
+  $('pTitle').textContent = 'Visitors: ' + (l.length + 1) + (meeting.group > 1 ? ' (group ' + meeting.group + ')' : '');
+  $('pNote').textContent = 'Others see you as ' + meeting.label + '. ' + (l.length ? 'Hiding someone changes only what you see, and lasts until you leave.' : 'Nobody else is here right now.');
+  $('pAll').textContent = hideAll ? 'Show everyone' : 'Hide everyone';
+  const focused = document.activeElement && document.activeElement.dataset.id;
+  $('pList').textContent = '';
+  l.forEach(v => {
+    const li = document.createElement('li'), n = document.createElement('span'), b = document.createElement('button'), off = hiddenOnes.has(v.id);
+    n.textContent = v.label; b.className = 'pb'; b.dataset.id = v.id; b.textContent = off ? 'Show' : 'Hide'; b.setAttribute('aria-label', b.textContent + ' ' + v.label);
+    b.onclick = () => { off ? hiddenOnes.delete(v.id) : hiddenOnes.add(v.id); drawOthers(); showPeople(); };
+    li.append(n, b); $('pList').append(li); if (focused === v.id) b.focus();
+  });
 }
-function onRel(list) {                           // visitors a neighbour can see but we are not connected to: we show them too
-  if (!Array.isArray(list)) return;
-  list.slice(0, 16).forEach(d => { if (!okMsg(d)) return; const i = idOf(d); if (!i || i === myId || Object.values(direct).includes(i)) return; seeAvatar(i, nameOf(d), +d.x, +d.z, +d.y, 'relay'); });
+function removeFigure(id) { const f = figures[id]; scene.remove(f.root); VISITORS.discard(f.body); VISITORS.discard(f.tag); delete figures[id]; }
+function drawOthers() {                         // draws the nearest visitors, as many as the quality setting allows
+  if (!meeting) return;
+  const p = cam.position, far = v => Math.hypot(v.x - p.x, v.z - p.z);
+  const show = hideAll ? [] : meeting.list().filter(v => !hiddenOnes.has(v.id)).sort((a, b) => far(a) - far(b)).slice(0, MAXPEERS);
+  Object.keys(figures).forEach(id => { if (!show.some(v => v.id === id)) removeFigure(id); });
+  show.forEach(v => {
+    let f = figures[v.id];
+    if (!f) { f = figures[v.id] = {root: new THREE.Group(), step: 0, pace: 0}; f.root.position.set(v.x, 0, v.z); scene.add(f.root); }
+    if (f.look !== v.look) { const turn = f.body ? f.body.rotation.y : v.y; if (f.body) VISITORS.discard(f.body); f.body = VISITORS.figure(v.look); f.body.rotation.y = turn; f.root.add(f.body); f.look = v.look; }
+    if (f.label !== v.label) { if (f.tag) VISITORS.discard(f.tag); f.tag = VISITORS.nameTag(v.label); f.root.add(f.tag); f.label = v.label; }
+    f.v = v;
+  });
 }
+let drawnAt = 0;
 function animateOthers(dt) {
-  const k = Math.min(1, dt * 8);
-  Object.keys(others).forEach(id => {
-    const o = others[id], p = o.root.position; p.x += (o.tx - p.x) * k; p.z += (o.tz - p.z) * k;
-    const dy = ((o.ty - o.body.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI; o.body.rotation.y += dy * k;
+  if (!meeting) return;
+  if (performance.now() - drawnAt > 500) { drawnAt = performance.now(); drawOthers(); }
+  Object.values(figures).forEach(f => {
+    const k = Math.min(1, dt * (f.v.via === 'relay' ? 3 : 8));      // visitors we only hear about through others move in fewer, longer steps
+    const p = f.root.position, dx = (f.v.x - p.x) * k, dz = (f.v.z - p.z) * k, went = Math.hypot(dx, dz); p.x += dx; p.z += dz;
+    const dy = f.v.y - f.body.rotation.y; f.body.rotation.y += Math.atan2(Math.sin(dy), Math.cos(dy)) * k;
+    f.step += went * 4.2; f.pace += (Math.min(1, went / Math.max(dt, 0.001) / 1.5) - f.pace) * k; f.body.userData.swing.value = Math.sin(f.step) * f.pace * 0.55;
+    f.root.visible = Math.hypot(p.x - cam.position.x, p.z - cam.position.z) > 0.6;                       // do not look at someone from the inside
   });
 }
 function startNet() {
-  if (EXHIBITION.online === false || netSend) return;
-  myName = ($('myName').value || '').trim().slice(0, 16) || 'Guest'; try { localStorage.setItem('gallery-name', myName); } catch (e) {}
+  if (!online || meeting) return;
+  const name = VISITORS.tidy($('myName').value); keep('gallery-name', name);
+  $('pLookBox').append($('face'), $('look')); $('look').hidden = true;                                    // from now on the look is changed in the visitors panel
+  for (let i = 0; i < 20; i++) {                // everyone enters at the same spot: stand a little apart
+    const x = cam.position.x + (Math.random() - 0.5) * 3, z = cam.position.z + (Math.random() - 0.5) * 2;
+    if (Math.abs(x - startRoom.x) < startRoom.w / 2 - 0.5 && Math.abs(z - startRoom.z) < startRoom.d / 2 - 0.5 && !blocked(x, z)) { cam.position.x = x; cam.position.z = z; break; }
+  }
   const sc = document.createElement('script'); sc.src = 'net.js';
   sc.onerror = () => console.warn('net.js was not found, so online mode is off.');
   sc.onload = () => {
     try {
-      const cfg = {appId: 'gallery:' + location.host + location.pathname.replace(/[^/]*$/, ''), identity: 'none'};
-      if (EXHIBITION.trackers) cfg.relayConfig = {urls: EXHIBITION.trackers};
-      const room = Trystero.joinRoom(cfg, preview ? 'preview' : SHOW ? CLOUD.room : 'main'), pos = room.makeAction('pos'), rel = room.makeAction('rel');
-      const msg = () => ({i: myId, n: myName, x: +cam.position.x.toFixed(2), z: +cam.position.z.toFixed(2), y: +yaw.toFixed(2)});
-      netSend = d => pos.send(d); relSend = d => rel.send(d);
-      pos.onMessage(onPos); rel.onMessage(onRel);
-      room.onPeerJoin(c => { pos.send(msg(), {target: c.peerId}).catch(() => {}); });
-      room.onPeerLeave(c => { const i = direct[c.peerId]; delete direct[c.peerId]; if (i) { gone[i] = performance.now() + 15000; dropAvatar(i); } });
-      $('online').hidden = false; updateOnline();
-      let lastKey = '', lastAt = 0;
-      setInterval(() => {                        // my position: a few times a second when moving, once a second when still
-        const m = msg(), key = m.x + ',' + m.z + ',' + m.y, now = performance.now();
-        if (key === lastKey && now - lastAt < 1000) return; lastKey = key; lastAt = now; netSend(m).catch(() => {});
-      }, 150);
-      setInterval(() => {                        // once a second: tell neighbours who I can see, and forget visitors who went quiet
-        const now = performance.now(); Object.keys(others).forEach(i => { if (now - others[i].seen > 12000) dropAvatar(i); });
-        const ids = Object.keys(others).filter(i => others[i].via === 'direct'); if (ids.length) relSend(ids.map(i => ({i, n: others[i].name, x: others[i].tx, z: others[i].tz, y: others[i].ty}))).catch(() => {});
-      }, 1000);
+      const config = {appId: 'gallery:' + location.host + location.pathname.replace(/[^/]*$/, ''), identity: 'none'};
+      if (EXHIBITION.trackers) config.relayConfig = {urls: EXHIBITION.trackers};
+      let label = name;
+      meeting = VISITORS.meet({config, room: preview ? 'preview' : SHOW ? CLOUD.room : 'main', name, look: myLook, where: () => ({x: cam.position.x, z: cam.position.z, y: yaw}),
+        changed: () => {
+          if (!meeting) return; showPeople(); drawnAt = 0;
+          if (meeting.label !== label) { label = meeting.label; if (label !== name) toast('Someone here is already called ' + name + ', so others see you as ' + label + '.'); }
+        },
+        moved: g => toast('There are already ' + VISITORS.LIMIT + ' visitors here, so you are now in group ' + g + '.')});
+      showPeople();
     } catch (e) { console.warn('Online mode is not available:', e); }
   };
   document.head.appendChild(sc);
