@@ -95,7 +95,19 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     </details>
 
     <details open><summary>Rooms</summary>
-      <div class="bar" style="margin-top:8px"><button id="addRoom">Add room</button></div>
+      <div class="bar" style="margin-top:8px"><button id="addRoom">Add room</button><button id="addSpace">Add a space from Blender...</button></div>
+      <div id="spaceAsk" class="hint" hidden></div>
+      <details><summary style="font-size:13px">How to prepare a Blender file</summary>
+        <div class="hint">Model in metres, with real floors to walk on. Visitors are 1.75 m tall and can climb steps up to 45 cm. Give these objects special names:</div>
+        <ul class="hint" style="padding-left:18px">
+          <li><b>Start</b>: an empty. Visitors begin here and look along its green arrow (Y)</li>
+          <li><b>Speaker</b>: an empty, or your own speaker object</li>
+          <li><b>Art My title</b>, <b>Photo ...</b>, <b>Video ...</b>, <b>Sculpture ...</b>: objects visitors can click. The rest of the name is the title</li>
+          <li><b>Through ...</b>: visitors can walk through it. <b>Sky ...</b>: background only</li>
+          <li>Point and spot lights become lamps you can change here. Area lights and the sun are not exported by Blender or not used</li>
+        </ul>
+        <div class="hint">Then File, Export, glTF 2.0. Choose format <b>glTF Binary (.glb)</b>, tick <b>Punctual Lights</b>, <b>Custom Properties</b> and <b>Apply Modifiers</b>, and leave <b>Compression</b> off. Aim for under 5 MB and 150,000 triangles.</div>
+      </details>
       <div id="roomBox"></div>
     </details>
 
@@ -122,16 +134,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
-<script src="config.js?v=8"></script>
-<script src="cloud.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="cloud.js?v=9"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=8"></script>
+<script src="files.js?v=9"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const WALLS = ['back', 'front', 'left', 'right'], DW = 2.4, WT = 0.2;
-let data = null, selRoom = null, selWork = null, selSpk = null, drag = null, tool = 'select', hover = null, view = {x: 0, z: 0, s: 20};
+let data = null, selRoom = null, selWork = null, selSpk = null, selLamp = null, drag = null, tool = 'select', hover = null, view = {x: 0, z: 0, s: 20};
 const cv = $('cv'), g = cv.getContext('2d');
 
 // ---- Data -------------------------------------------------------------------------------
@@ -140,7 +152,7 @@ function normalize(d) {
   if (!d.rooms || !d.rooms.length) d.rooms = [{id: 'hall', name: 'Main hall', x: 0, z: 0, w: 20, d: 14, h: 4.2, color: '#eceef0', doors: []}];
   d.rooms.forEach(r => {
     if (typeof r.color === 'number') r.color = '#' + r.color.toString(16).padStart(6, '0');
-    r.color = r.color || '#eceef0'; r.h = r.h || 4.2; r.doors = r.doors || [];
+    r.color = r.color || '#eceef0'; r.h = r.h || 4.2; if (r.free) r.shift = r.shift || [0, 0]; r.doors = r.doors || [];
     if (!Array.isArray(r.speakers)) { const p = r.speaker || {}; r.speakers = r.music === false ? [] : [{x: p.x !== undefined ? p.x : r.w / 2 - 1.8, z: p.z !== undefined ? p.z : -r.d / 2 + 1.5, music: r.music, volume: r.volume, range: r.range}]; }
     delete r.music; delete r.speaker; delete r.volume; delete r.range;
   });
@@ -163,7 +175,7 @@ function touch() {
 const roomOf = a => data.rooms.find(r => r.id === (a.room || 'hall')) || data.rooms[0];
 function workPos(a) {
   const R = roomOf(a), o = WT / 2, hw = R.w / 2, hd = R.d / 2, at = a.at || 0;
-  if (a.type === 'sculpture') return [R.x + (a.x || 0), R.z + (a.z || 0)];
+  if (a.type === 'sculpture' || a.node || R.free) return [R.x + (a.x || 0), R.z + (a.z || 0)];
   return {back: [R.x + at, R.z - hd + o], front: [R.x + at, R.z + hd - o], left: [R.x - hw + o, R.z + at], right: [R.x + hw - o, R.z + at]}[a.wall || 'back'];
 }
 function doorWorld(r, d) {
@@ -174,6 +186,7 @@ function doorStatus(r, d) {
   const [px, pz] = doorWorld(r, d), T = 0.15;
   const other = data.rooms.find(o => o !== r && px >= o.x - o.w / 2 - T && px <= o.x + o.w / 2 + T && pz >= o.z - o.d / 2 - T && pz <= o.z + o.d / 2 + T);
   if (!other) return 'No room behind this doorway.';
+  if (other.free) return '';                    // a space from Blender has its own openings
   const ok = other.doors.some(dd => { const [qx, qz] = doorWorld(other, dd); return Math.hypot(qx - px, qz - pz) < 0.3; });
   return ok ? '' : 'The room behind (' + other.name + ') has no matching doorway.';
 }
@@ -214,9 +227,11 @@ function draw() {
     const x = sx(r.x - r.w / 2), y = sz(r.z - r.d / 2), w = r.w * view.s, h = r.d * view.s;
     g.fillStyle = '#fff'; g.fillRect(x, y, w, h);
     g.globalAlpha = 0.3; g.fillStyle = r.color; g.fillRect(x, y, w, h); g.globalAlpha = 1;
-    g.lineWidth = r === selRoom ? 4 : 2; g.strokeStyle = overlaps(r) ? '#d6322a' : r === selRoom ? '#2a6fdb' : '#1d1d1f'; g.strokeRect(x, y, w, h);
+    if (r.free) drawSpace(r, sx, sz);
+    g.lineWidth = r === selRoom ? 4 : r.free ? 1 : 2; g.strokeStyle = overlaps(r) ? '#d6322a' : r === selRoom ? '#2a6fdb' : '#1d1d1f'; g.strokeRect(x, y, w, h);
     g.fillStyle = '#1d1d1f'; g.font = 'bold 13px system-ui,sans-serif'; g.fillText(r.name, x + 8, y + 20);
     g.fillStyle = '#5b5b60'; g.font = '12px system-ui,sans-serif'; g.fillText(r.w + ' x ' + r.d + ' x ' + r.h + ' m', x + 8, y + 36);
+    (r.lamps || []).forEach(l => { g.beginPath(); g.arc(sx(r.x + l.x), sz(r.z + l.z), 6, 0, 7); g.fillStyle = l.color || '#fff4e6'; g.fill(); g.lineWidth = l === selLamp ? 3 : 1.5; g.strokeStyle = l === selLamp ? '#2a6fdb' : '#b58900'; g.stroke(); });
     r.speakers.forEach(sp => { const q = spkWorld(r, sp); g.fillStyle = sp === selSpk ? '#2a6fdb' : '#6b6b70'; g.fillRect(sx(q[0]) - 4, sz(q[1]) - 5, 8, 10); });
   });
   if (selSpk && selRoom && selRoom.speakers.includes(selSpk)) { const q = spkWorld(selRoom, selSpk); g.save(); g.setLineDash([6, 5]); g.strokeStyle = '#2a6fdb'; g.lineWidth = 1.5; g.beginPath(); g.arc(sx(q[0]), sz(q[1]), (selSpk.range || 14) * view.s, 0, 7); g.stroke(); g.restore(); }
@@ -270,6 +285,8 @@ cv.addEventListener('pointerdown', e => {
   if (tool === 'door') { doorClick(x, z); return; }
   let spHit = null; data.rooms.forEach(r => r.speakers.forEach(sp => { const q = spkWorld(r, sp); if (Math.abs((q[0] - x) * view.s) < 9 && Math.abs((q[1] - z) * view.s) < 11) spHit = {r, sp}; }));
   if (spHit) { selRoom = spHit.r; selSpk = spHit.sp; panelRoom(); drag = {type: 'speaker', r: spHit.r, sp: spHit.sp}; draw(); return; }
+  let lampHit = null; data.rooms.forEach(r => (r.lamps || []).forEach(l => { if (Math.hypot((r.x + l.x - x) * view.s, (r.z + l.z - z) * view.s) < 9) lampHit = {r, l}; }));
+  if (lampHit) { selRoom = lampHit.r; selLamp = lampHit.l; panelRoom(); drag = {type: 'lamp', r: lampHit.r, l: lampHit.l}; draw(); return; }
   const w = data.art.find(a => { const p = workPos(a); return p && Math.hypot((p[0] - x) * view.s, (p[1] - z) * view.s) < 10; });
   if (w) { selWork = w; panelWork(); draw(); drag = {type: 'work', a: w}; return; }
   const r = [...data.rooms].reverse().find(r => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2);
@@ -281,17 +298,24 @@ cv.addEventListener('pointermove', e => {
   const [px, py] = pos(e);
   if (drag.type === 'speaker') {
     const r = drag.r, sp = drag.sp; sp.x = num(Math.round((wx(px) - r.x) * 4) / 4, -(r.w / 2 - 0.5), r.w / 2 - 0.5); sp.z = num(Math.round((wz(py) - r.z) * 4) / 4, -(r.d / 2 - 0.5), r.d / 2 - 0.5);
+    sp.own = true; if (r.free) sp.y = floorAt(r, sp.x, sp.z, sp.y);
     touch(); syncSpeaker();
+  } else if (drag.type === 'lamp') {
+    const r = drag.r, l = drag.l; l.x = num(Math.round((wx(px) - r.x) * 4) / 4, -r.w / 2, r.w / 2); l.z = num(Math.round((wz(py) - r.z) * 4) / 4, -r.d / 2, r.d / 2); l.own = true;
+    touch(); drawLamps();
   } else if (drag.type === 'room') {
     const [nx, nz] = snap(drag.r, wx(px) - drag.dx, wz(py) - drag.dz); drag.r.x = nx; drag.r.z = nz; touch(); syncRoomPos(); refreshWarn();
   } else if (drag.type === 'work') {
     const a = drag.a, x = wx(px), z = wz(py);
-    if (a.type === 'sculpture') {
+    const into = data.rooms.find(r => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2);
+    if (a.node) return;                            // it is a part of the Blender file
+    if (into && into.free) { if (roomOf(a) !== into) toRoom(a, into); placeFree(a, into, x - into.x, z - into.z); }
+    else if (a.type === 'sculpture') {
       const r = data.rooms.find(r => Math.abs(x - r.x) <= r.w / 2 - 0.5 && Math.abs(z - r.z) <= r.d / 2 - 0.5);
-      if (r) { a.room = r.id; a.x = Math.round((x - r.x) * 4) / 4; a.z = Math.round((z - r.z) * 4) / 4; }
+      if (r) { if (roomOf(a) !== r) toRoom(a, r); a.x = Math.round((x - r.x) * 4) / 4; a.z = Math.round((z - r.z) * 4) / 4; }
     } else {
       const h = wallNear(x, z, Math.max(1.5, 30 / view.s));
-      if (h) { a.room = h.r.id; a.wall = h.wall; a.at = Math.max(-(h.len / 2 - 0.6), Math.min(h.len / 2 - 0.6, Math.round(h.at * 4) / 4)); }
+      if (h) { if (roomOf(a) !== h.r) toRoom(a, h.r); a.wall = h.wall; a.at = Math.max(-(h.len / 2 - 0.6), Math.min(h.len / 2 - 0.6, Math.round(h.at * 4) / 4)); }
     }
     touch(); panelWork();
   } else if (drag.type === 'pan') { view.x -= (px - drag.px) / view.s; view.z -= (py - drag.py) / view.s; drag.px = px; drag.py = py; draw(); }
@@ -339,6 +363,7 @@ function syncRoomPos() { if (!selRoom || !$('rx')) return; $('rx').value = selRo
 function panelRoom() {
   const r = selRoom, box = $('roomBox');
   if (!r) { box.innerHTML = '<p class="hint">Click a room on the plan to edit it.</p>'; return; }
+  if (r.free) return panelSpace(r);
   box.innerHTML = `
     <label>Name <input id="rname" value="${esc(r.name)}"></label>
     <div class="two"><label>Width (m) <input id="rw" type="number" min="4" max="80" step="0.5" value="${r.w}"></label>
@@ -362,6 +387,9 @@ function panelRoom() {
     <h4>Lighting</h4>
     <label>Fixtures <select id="lighting">${opts([['none', 'None'], ['panels', 'Ceiling panels'], ['spots', 'Spotlights above works']], r.lighting || 'none')}</select></label>
     <div class="hint">Fixtures are decoration, so they do not slow the gallery down.</div>
+    <label>Room brightness: <b id="lightTxt"></b> <input id="roomLight" type="range" min="0" max="150" step="5"></label>
+    <div class="hint">0% is a dark room, lit only by its lamps. Paintings and videos glow in the dark.</div>
+    <div id="lampBox"></div>
     <h4>Wall text</h4>
     <label>Title <input id="wtTitle" value="${esc(r.text ? r.text.title : '')}"></label>
     <label>Text <textarea id="wtBody">${esc(r.text ? r.text.body : '')}</textarea></label>
@@ -381,7 +409,7 @@ function panelRoom() {
   $('rcol').oninput = e => { r.color = e.target.value; touch(); };
   $('addDoor').onclick = () => { r.doors.push({wall: 'right', at: 0}); drawDoorRows(); touch(); };
   $('delRoom').onclick = delRoom;
-  refreshWarn(); drawSpeakers();
+  refreshWarn(); drawSpeakers(); drawLamps();
   $('lighting').onchange = ev => { if (ev.target.value === 'none') delete r.lighting; else r.lighting = ev.target.value; touch(); };
   const wt = () => r.text || (r.text = {title: '', body: '', wall: $('wtWall').value, at: parseFloat($('wtAt').value) || 0});
   const wtClean = () => { if (r.text && !r.text.title && !r.text.body) delete r.text; touch(); };
@@ -399,10 +427,6 @@ function panelRoom() {
   const roomImg = (key, style) => async () => { const f = (await pick('image/*', false))[0]; if (!f) return; try { const x = await addFile(f); r[style] = 'image'; r[key] = x.path; panelRoom(); touch(); setStatus('Added ' + x.path + '.'); } catch (err) { setStatus(err.message); } };
   $('wallPick').onclick = roomImg('wallImage', 'wall'); $('floorPick').onclick = roomImg('floorImage', 'floor');
   $('floorScale').oninput = ev => { const v = parseFloat(ev.target.value); if (isNaN(v)) delete r.floorScale; else r.floorScale = v; touch(); };
-  $('addSpk').onclick = () => {
-    const w = r.w / 2 - 1.8, d = r.d / 2 - 1.5, c = [[w, -d], [-w, -d], [w, d], [-w, d], [0, -d], [0, d]][r.speakers.length % 6], sp = {x: c[0], z: c[1]};
-    r.speakers.push(sp); selSpk = sp; panelRoom(); touch();
-  };
   if ($('rmModel')) $('rmModel').onclick = () => { delete r.model; panelRoom(); touch(); };
   drawDoorRows();
 }
@@ -412,11 +436,17 @@ const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${v === c
 
 function drawSpeakers() {
   const r = selRoom, box = $('spkBox');
-  box.innerHTML = r.speakers.map((sp, i) => `<details ${sp === selSpk ? 'open' : ''}><summary>Speaker ${i + 1}</summary>
+  $('addSpk').onclick = () => {
+    const w = r.w / 2 - 1.8, d = r.d / 2 - 1.5, c = r.free ? [ahead(r)] : [[w, -d], [-w, -d], [w, d], [-w, d], [0, -d], [0, d]], p = c[r.speakers.length % c.length], sp = {x: Math.round(p[0] * 4) / 4, z: Math.round(p[1] * 4) / 4};
+    if (r.free) sp.y = floorAt(r, sp.x, sp.z);
+    r.speakers.push(sp); selSpk = sp; panelRoom(); touch();
+  };
+  box.innerHTML = r.speakers.map((sp, i) => `<details ${sp === selSpk ? 'open' : ''}><summary>Speaker ${i + 1}${sp.from ? ' (' + esc(sp.from) + ')' : ''}</summary>
     <label>Playlist: one file per line, for example music/song.mp3. Leave empty for a soft test sound. <textarea data-f="list">${esc((Array.isArray(sp.music) ? sp.music : sp.music ? [sp.music] : []).join('\n'))}</textarea></label>
     <div class="two"><label>x (m) <input id="sx${i}" data-f="x" type="number" step="0.25" value="${sp.x}"></label><label>z (m) <input id="sz${i}" data-f="z" type="number" step="0.25" value="${sp.z}"></label></div>
     <label>Loudness: <b>${Math.round((sp.volume !== undefined ? sp.volume : 1) * 100)}%</b> <input data-f="vol" type="range" min="0" max="200" step="5" value="${Math.round((sp.volume !== undefined ? sp.volume : 1) * 100)}"></label>
     <label>How far the sound carries (m) <input data-f="range" type="number" min="3" max="60" step="1" value="${sp.range || 14}"></label>
+    ${sp.shape ? '' : `<label class="chk"><input data-f="show" type="checkbox" ${sp.hidden ? '' : 'checked'}>Show a speaker box here</label>`}
     <div class="bar" style="margin-top:8px"><button data-addmusic="${i}">Add music file...</button><button data-rm="${i}" class="danger">Remove speaker</button></div></details>`).join('') || '<p class="hint">No speakers: this room is silent.</p>';
   box.querySelectorAll('details').forEach((dt, i) => {
     const sp = r.speakers[i];
@@ -428,8 +458,9 @@ function drawSpeakers() {
     dt.querySelectorAll('[data-f]').forEach(inp => inp.oninput = () => {
       selSpk = sp; const f = inp.dataset.f, v = inp.value;
       if (f === 'list') { const l = v.split('\n').map(t => t.trim()).filter(Boolean); if (l.length) sp.music = l; else delete sp.music; }
+      else if (f === 'show') { if (inp.checked) delete sp.hidden; else sp.hidden = true; }
       else if (f === 'vol') { const n = +v; inp.parentElement.querySelector('b').textContent = n + '%'; if (n === 100) delete sp.volume; else sp.volume = n / 100; }
-      else { const n = parseFloat(v); if (isNaN(n)) return; if (f === 'range') { if (n === 14) delete sp.range; else sp.range = num(n, 3, 60); } else sp[f] = n; }
+      else { const n = parseFloat(v); if (isNaN(n)) return; if (f === 'range') { if (n === 14) delete sp.range; else sp.range = num(n, 3, 60); } else { sp[f] = n; sp.own = true; } }
       touch();
     });
   });
@@ -440,6 +471,7 @@ function drawSpeakers() {
 function wallNear(x, z, tol) {                 // the closest wall (of any room) to a point, with the position along it
   let best = null;
   data.rooms.forEach(r => {
+    if (r.free) return;                          // a space from Blender has its own walls (spaceWall)
     const hw = r.w / 2, hd = r.d / 2, out = 0.3;
     [['back', z - (r.z - hd), Math.abs(x - r.x) <= hw, x - r.x, r.w], ['front', (r.z + hd) - z, Math.abs(x - r.x) <= hw, x - r.x, r.w],
      ['left', x - (r.x - hw), Math.abs(z - r.z) <= hd, z - r.z, r.d], ['right', (r.x + hw) - x, Math.abs(z - r.z) <= hd, z - r.z, r.d]].forEach(([wall, signed, inside, at, len]) => {
@@ -457,7 +489,7 @@ function wallHit(x, z) {
 function otherSide(r, d) {                      // the room behind a doorway, and where the matching doorway belongs
   const [px, pz] = doorWorld(r, d), T = 0.15;
   for (const o of data.rooms) {
-    if (o === r) continue; const hw = o.w / 2, hd = o.d / 2;
+    if (o === r || o.free) continue; const hw = o.w / 2, hd = o.d / 2;
     if (Math.abs(px - o.x) > hw + T || Math.abs(pz - o.z) > hd + T) continue;
     if (Math.abs(px - (o.x - hw)) < T && Math.abs(pz - o.z) <= hd) return {o, wall: 'left', at: pz - o.z};
     if (Math.abs(px - (o.x + hw)) < T && Math.abs(pz - o.z) <= hd) return {o, wall: 'right', at: pz - o.z};
@@ -476,14 +508,14 @@ function doorClick(x, z) {
   } else {
     const d = {wall: h.wall, at: h.at}; h.r.doors.push(d); const s = otherSide(h.r, d);
     if (s && !s.o.doors.some(dd => dd.wall === s.wall && Math.abs(dd.at - s.at) < 0.3)) s.o.doors.push({wall: s.wall, at: Math.round(s.at * 4) / 4});
-    msg = s ? 'Doorway added, and a matching one in ' + s.o.name + '.' : 'Doorway added. There is no room behind it yet.';
+    msg = s ? 'Doorway added, and a matching one in ' + s.o.name + '.' : doorStatus(h.r, d) ? 'Doorway added. There is no room behind it yet.' : 'Doorway added. It opens into your space from Blender, so check in Preview that its walls leave room there.';
   }
   selRoom = h.r; panelRoom(); touch(); setStatus(msg);
 }
 function connectRoom(r) {                       // add matching doorways wherever this room touches another room
   let n = 0;
   data.rooms.forEach(o => {
-    if (o === r) return;
+    if (o === r || o.free || r.free) return;
     [['right', 'left', r.x + r.w / 2, o.x - o.w / 2, 'z'], ['left', 'right', r.x - r.w / 2, o.x + o.w / 2, 'z'],
      ['front', 'back', r.z + r.d / 2, o.z - o.d / 2, 'x'], ['back', 'front', r.z - r.d / 2, o.z + o.d / 2, 'x']].forEach(([wr, wo, er, eo, ax]) => {
       if (Math.abs(er - eo) > 0.05) return;
@@ -528,12 +560,176 @@ $('addRoom').onclick = () => {
 };
 function delRoom() {
   if (data.rooms.length < 2) { setStatus('You need at least one room.'); return; }
-  const r = selRoom, moved = data.art.filter(a => roomOf(a) === r).length;
-  if (!confirm('Delete "' + r.name + '"?' + (moved ? ' The ' + moved + ' work(s) hanging in it will move to the first room.' : ''))) return;
+  const r = selRoom, inside = data.art.filter(a => roomOf(a) === r), moved = inside.filter(a => !a.node).length, lost = inside.length - moved, first = data.rooms.find(o => o !== r);
+  if (!confirm('Delete "' + r.name + '"?' + (moved ? ' The ' + moved + ' work(s) hanging in it will move to the first room.' : '') + (lost ? ' The ' + lost + ' work(s) that are part of the Blender file are removed.' : ''))) return;
+  data.art = data.art.filter(a => !(a.node && inside.includes(a))); inside.forEach(a => toRoom(a, first));
   data.rooms = data.rooms.filter(o => o !== r);
-  const first = data.rooms[0].id; data.art.forEach(a => { if ((a.room || 'hall') === r.id || !data.rooms.some(o => o.id === a.room)) a.room = first; });
   data.exhibition.path = (data.exhibition.path || []).filter(id => id !== r.id);
   selRoom = null; panelRoom(); panelExhibition(); panelWork(); touch();
+}
+
+// ---- Spaces made in Blender (blender.js reads them, here and in the gallery) ----
+const spaces = {};                              // model file -> its floors and wall lines, in the positions of the file
+let threeReady = null;
+const loadScript = src => new Promise((res, rej) => { const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = () => rej(new Error('The 3D code could not be loaded. Check your connection and try again.')); document.head.appendChild(e); });
+function needThree() { return threeReady || (threeReady = loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js').then(() => loadScript('GLTFLoader.js')).then(() => loadScript('blender.js?v=9')).catch(e => { threeReady = null; throw e; })); }
+async function readSpace(blob) {
+  await needThree(); const buf = await blob.arrayBuffer();
+  const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(buf, '', res, e => rej(new Error('This model could not be read: ' + (e && e.message || e)))));
+  const found = BLENDER.survey(gltf), ground = BLENDER.ground(); if (found.box.isEmpty()) throw new Error('There is nothing to walk on in this file. Add at least a floor.');
+  const n = found.solid.reduce((t, m) => t + (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, 0);
+  if (n > 1e6) throw new Error('This space has ' + Math.round(n / 1000) + ' thousand triangles, which is too many for a website. In Blender, use the Decimate modifier or simpler shapes (the goal is under 150 thousand).');
+  found.solid.forEach(ground.add); found.triangles = n;
+  found.begin = found.start || BLENDER.spot(ground, found.box); if (!found.begin) throw new Error('There is no free floor to stand on in this file. Check that the floor is a flat, solid object.');
+  const f = ground.floor(found.begin.x, found.begin.z, found.begin.y + 0.5); if (f !== null) found.begin.y = f; else if (found.start) throw new Error('There is no floor under the object "Start". Move it a little above the floor in Blender.');
+  return {found, ground, lines: ground.lines(found.begin.y)};
+}
+async function loadSpaces() {
+  for (const r of data.rooms) if (r.free && r.model && !spaces[r.model]) {
+    try { const b = await getBlob(r.model); if (b) { spaces[r.model] = await readSpace(b); draw(); } else setStatus(r.model + ' was not found.'); } catch (e) { setStatus(e.message); }
+  }
+}
+function floorAt(r, x, z, y) { const s = spaces[r.model], from = y !== undefined ? y : r.start ? r.start.y : 0, f = s ? s.ground.floor(x - r.shift[0], z - r.shift[1], from) : null; return Math.round((f !== null ? f : from) * 100) / 100; }
+const ahead = r => { const s = r.start || {x: 0, z: 0, turn: 0}; return [s.x - Math.sin(s.turn || 0) * 2, s.z - Math.cos(s.turn || 0) * 2]; };      // new things appear in front of where visitors begin
+function spaceWall(r, x, z) {                    // the closest wall line, on the side where the point is
+  const s = spaces[r.model]; let best = null, bd = 2; if (!s) return null;
+  s.lines.forEach(l => {
+    const ax = l[0] + r.shift[0], az = l[1] + r.shift[1], ex = l[2] - l[0], ez = l[3] - l[1], k = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
+    const qx = ax + ex * k, qz = az + ez * k, d = Math.hypot(x - qx, z - qz); if (d >= bd) return;
+    const len = Math.hypot(ex, ez), side = ex * (z - az) - ez * (x - ax) >= 0 ? 1 : -1, nx = -ez / len * side, nz = ex / len * side;
+    bd = d; best = {x: qx + nx * 0.03, z: qz + nz * 0.03, turn: Math.atan2(nx, nz) * 180 / Math.PI};
+  });
+  return best;
+}
+function drawSpace(r, sx, sz) {
+  const s = spaces[r.model], x = r.x + r.shift[0], z = r.z + r.shift[1];
+  if (s) { g.strokeStyle = '#1d1d1f'; g.lineWidth = 2; g.beginPath(); s.lines.forEach(l => { g.moveTo(sx(x + l[0]), sz(z + l[1])); g.lineTo(sx(x + l[2]), sz(z + l[3])); }); g.stroke(); }
+  if (r.start) { const px = sx(r.x + r.start.x), py = sz(r.z + r.start.z), t = r.start.turn || 0, dx = -Math.sin(t), dz = -Math.cos(t); g.fillStyle = '#d6322a'; g.beginPath(); g.moveTo(px + dx * 11, py + dz * 11); g.lineTo(px - dx * 5 - dz * 6, py - dz * 5 + dx * 6); g.lineTo(px - dx * 5 + dz * 6, py - dz * 5 - dx * 6); g.fill(); }
+}
+const str = (v, n) => typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n) : '';
+async function pictureOf(image, name) {          // a copy of the picture on an object, for the simple version and the home screen
+  const k = Math.min(1, 1600 / Math.max(image.width, image.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(image.width * k)); c.height = Math.max(1, Math.round(image.height * k));
+  const q = c.getContext('2d'); q.fillStyle = '#fff'; q.fillRect(0, 0, c.width, c.height); q.drawImage(image, 0, 0, c.width, c.height);
+  const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85)), path = 'art/' + name + '.jpg'; await dbPut(path, {blob, size: blob.size, added: Date.now()}); return path;
+}
+// Puts what was found in the file into the room. When a file is replaced, everything that was changed here stays
+async function fillSpace(r, path, space) {
+  const f = space.found, b = f.box, round = v => Math.round(v * 100) / 100, cx = round((b.min.x + b.max.x) / 2), cz = round((b.min.z + b.max.z) / 2), first = !r.shift || !r.model;
+  const mine = data.art.filter(a => a.room === r.id);
+  if (!first) {                                  // the middle of the file can have moved: what you placed by hand stays where it was
+    const dx = cx + r.shift[0], dz = cz + r.shift[1]; r.x = round(r.x + dx); r.z = round(r.z + dz);
+    [...r.speakers, ...r.lamps || [], ...mine].forEach(o => { o.x = round((o.x || 0) - dx); o.z = round((o.z || 0) - dz); });
+  }
+  r.model = path; r.shift = [-cx, -cz]; r.w = Math.ceil((b.max.x - b.min.x) * 10) / 10; r.d = Math.ceil((b.max.z - b.min.z) * 10) / 10; r.h = Math.ceil((b.max.y - b.min.y) * 10) / 10; spaces[path] = space;
+  const at = o => ({x: round(o.x - cx), y: round(o.y), z: round(o.z - cz)});
+  r.start = Object.assign(at(f.begin), {turn: round(f.begin.turn)});
+  const merge = (old, now, make) => [...now.map(o => { const was = (old || []).find(q => q.from === o.name); return was ? Object.assign(was, was.own ? {} : at(o)) : Object.assign({from: o.name}, at(o), make(o)); }), ...(old || []).filter(q => !q.from)];
+  r.speakers = merge(r.speakers, f.speakers, o => o.shape ? {shape: true, hidden: true} : {});
+  r.speakers.forEach(sp => { if (sp.from) { const y = space.ground.floor(sp.x + cx, sp.z + cz, sp.y); if (y !== null && !sp.shape) sp.y = round(y); } });
+  // Blender gives watts, and here 100% is a normal gallery lamp: the lamp in the middle of the range becomes 100%
+  const p = f.lamps.map(l => l.power).sort((a, b) => a - b), mid = p[p.length >> 1] || 1, power = l => Math.round(num(Math.sqrt(l.power / mid), 0.3, 2) * 20) / 20;
+  r.lamps = merge(r.lamps, f.lamps, l => ({color: l.color, power: power(l)}));
+  r.lamps.forEach(l => { const now = f.lamps.find(o => o.name === l.from); if (now && !l.own) { l.color = now.color; l.power = power(now); } });
+  if (first) r.light = f.lamps.length ? 0.6 : 1;
+  const gone = mine.filter(a => a.node && !f.works.some(w => w.node === a.node)); data.art = data.art.filter(a => !gone.includes(a));
+  let fresh = 0;
+  for (const w of f.works) {
+    let a = mine.find(q => q.node === w.node);
+    if (!a) {
+      const i = w.info, year = str(i.year, 40); fresh++;
+      a = {title: str(i.title, 200) || w.title, artist: str(i.artist, 200), year: /^\d+$/.test(year) ? +year : year, medium: str(i.medium, 200), desc: str(i.desc || i.description, 4000), price: str(i.price, 100) || 'Not for sale', contact: str(i.contact, 200), room: r.id, node: w.node};
+      const type = w.kind === 'photo' || w.kind === 'video' || w.kind === 'sculpture' ? w.kind : w.kind === 'painting' || w.flat || w.image ? '' : 'sculpture'; if (type) a.type = type;
+      a[fileKey(a)] = ''; data.art.push(a);
+    }
+    Object.assign(a, at(w)); a.h = round(w.h);
+    if (fileKey(a) === 'img' && !a.swap && w.image) a.img = await pictureOf(w.image, slug(path.replace(/^.*\//, '')) + '-' + slug(w.node));
+  }
+  return {fresh, gone: gone.length};
+}
+function spaceReport(r, space, n, note) {
+  const f = space.found, t = Math.round(f.triangles / 1000), some = (k, one, many) => k + ' ' + (k === 1 ? one : many);
+  return 'Read ' + r.model + (note ? ' (' + note + ')' : '') + ': ' + some(f.works.length, 'work', 'works') + ', ' + some(f.speakers.length, 'speaker', 'speakers') + ', ' + some(f.lamps.length, 'lamp', 'lamps') + '.' +
+    (n.gone ? ' ' + some(n.gone, 'work is', 'works are') + ' no longer in the file, so removed here.' : '') + (f.start ? '' : ' There is no object called "Start", so visitors begin at a free spot near the middle.') +
+    (t > 150 ? ' It has ' + t + ' thousand triangles, which can be slow on weak computers.' : '') + ' Press Preview to walk through it.';
+}
+async function chooseSpace() {
+  const f = (await pick('.glb,.blend', false))[0]; if (!f) return null;
+  if (extOf(f.name) !== 'glb' && extOf(f.name) !== 'blend') throw new Error('Choose the .glb file you exported from Blender.');
+  setStatus('Reading ' + f.name + '...'); const ready = await prepareFile(f, true), space = await readSpace(ready.blob); return {name: ready.name, blob: ready.blob, note: ready.note, space};
+}
+async function keepSpace(c, path) { try { await dbPut(path, {blob: c.blob, size: c.blob.size, added: Date.now()}); } catch (e) { throw new Error('This browser cannot keep files (private window?).'); } }
+$('addSpace').onclick = async () => {
+  try {
+    const c = await chooseSpace(); if (!c) return; setStatus('');
+    const empty = !data.art.length && data.rooms.length === 1 && !data.rooms[0].free, ask = $('spaceAsk'), b = c.space.found.box;
+    const add = async whole => {
+      ask.hidden = true;
+      if (whole && !empty && !confirm('Use this space as the whole exhibition? Your ' + data.rooms.length + ' room(s) and ' + data.art.length + ' work(s) are removed from this draft.')) return;
+      try {
+        let path = 'models/' + c.name; for (let i = 2; !whole && data.rooms.some(r => r.model === path); i++) path = 'models/' + c.name.replace(/\.glb$/, '-' + i + '.glb');
+        await keepSpace(c, path);
+        const right = Math.max(...data.rooms.map(r => r.x + r.w / 2)), w = Math.ceil((b.max.x - b.min.x) * 10) / 10;
+        if (whole) { data.rooms = []; data.art = []; data.exhibition.path = []; delete data.exhibition.start; }
+        const r = {id: newId('space'), name: 'My space', x: whole ? 0 : Math.round((right + w / 2) * 100) / 100, z: 0, free: true, color: '#e9eaec', doors: [], speakers: []};
+        data.rooms.push(r); const n = await fillSpace(r, path, c.space); selRoom = r; selWork = null; refreshFiles(); refresh(); fit(); touch();
+        setStatus(spaceReport(r, c.space, n, c.note) + (whole ? '' : ' To let people walk in, drag it against a room and make a doorway in that room with the Doorway tool.'));
+      } catch (e) { setStatus(e.message); }
+    };
+    if (empty) return add(true);
+    ask.innerHTML = '<b>' + esc(c.name) + '</b> is ready. What should it be?<div class="bar" style="margin-top:8px"><button id="spaceAll">The whole exhibition</button><button id="spaceNext">Next to my rooms</button><button id="spaceNo">Cancel</button></div>'; ask.hidden = false;
+    $('spaceAll').onclick = () => add(true); $('spaceNext').onclick = () => add(false); $('spaceNo').onclick = () => { ask.hidden = true; };
+  } catch (e) { setStatus(e.message); }
+};
+function panelSpace(r) {
+  $('roomBox').innerHTML = `
+    <label>Name <input id="rname" value="${esc(r.name)}"></label>
+    <p class="hint">This space comes from Blender (${esc(r.model)}): ${r.w} x ${r.d} m. Shapes and materials are changed in Blender. Sound, lamps, works and labels are changed here, and stay when you replace the file.</p>
+    <div class="bar"><button id="swapSpace">Replace the Blender file...</button></div>
+    <div class="warn" id="ovl"></div>
+    <h4>Light</h4>
+    <label>Brightness: <b id="lightTxt"></b> <input id="roomLight" type="range" min="0" max="150" step="5"></label>
+    <div class="hint">0% is dark, lit only by the lamps. Pictures and videos you add glow in the dark.</div>
+    <label class="chk"><input id="baked" type="checkbox" ${r.baked ? 'checked' : ''}>The light is baked into the textures (fastest, lamps do nothing)</label>
+    <label>Background colour <input id="skyCol" type="color" value="${esc(r.sky || '#e9eaec')}"></label>
+    <div id="lampBox"></div>
+    <h4>Speakers (${r.speakers.length})</h4>
+    <div id="spkBox"></div>
+    <div class="bar" style="margin-top:8px"><button id="addSpk">Add speaker</button></div>
+    <div class="bar" style="margin-top:14px"><button id="delRoom" class="danger">Delete space</button></div>`;
+  $('rname').oninput = e => { r.name = e.target.value; panelExhibition(); touch(); };
+  $('baked').onchange = e => { if (e.target.checked) r.baked = true; else delete r.baked; touch(); };
+  $('skyCol').oninput = e => { r.sky = e.target.value; touch(); };
+  $('delRoom').onclick = delRoom;
+  $('swapSpace').onclick = async () => {
+    try { const c = await chooseSpace(); if (!c) return; const path = r.model; await keepSpace(c, path); const n = await fillSpace(r, path, c.space); selWork = null; refreshFiles(); refresh(); touch(); setStatus(spaceReport(r, c.space, n, c.note)); } catch (e) { setStatus(e.message); }
+  };
+  refreshWarn(); drawSpeakers(); drawLamps();
+}
+// ---- Lamps and brightness of a room ----
+function drawLamps() {
+  const r = selRoom, box = $('lampBox'); if (!r || !box) return;
+  const show = () => { $('lightTxt').textContent = $('roomLight').value + '%'; };
+  $('roomLight').value = Math.round((r.light !== undefined ? r.light : 1) * 100); show();
+  $('roomLight').oninput = e => { const v = +e.target.value / 100; if (v === 1) delete r.light; else r.light = v; show(); touch(); };
+  const list = r.lamps || [];
+  box.innerHTML = `<h4>Lamps${r.lamps ? ' (' + list.length + ')' : ''}</h4>` + (r.lamps || r.free ? '' : '<p class="hint">One white lamp in the middle of the ceiling. Press Add lamp to place your own.</p>') +
+    list.map((l, i) => `<details ${l === selLamp ? 'open' : ''}><summary>Lamp ${i + 1}${l.from ? ' (' + esc(l.from) + ')' : ''}</summary>
+      <div class="two"><label>Colour <input data-l="${i}" data-k="color" type="color" value="${esc(l.color || '#fff4e6')}"></label><label>Reach (m) <input data-l="${i}" data-k="range" type="number" min="1" max="100" step="1" value="${l.range || 22}"></label></div>
+      <label>Brightness: <b>${Math.round((l.power !== undefined ? l.power : 1) * 100)}%</b> <input data-l="${i}" data-k="power" type="range" min="0" max="400" step="5" value="${Math.round((l.power !== undefined ? l.power : 1) * 100)}"></label>
+      <div class="two"><label>x (m) <input data-l="${i}" data-k="x" type="number" step="0.25" value="${l.x}"></label><label>z (m) <input data-l="${i}" data-k="z" type="number" step="0.25" value="${l.z}"></label></div>
+      <label>Height (m) <input data-l="${i}" data-k="y" type="number" step="0.1" value="${l.y !== undefined ? l.y : Math.round((r.h - 0.4) * 10) / 10}"></label>
+      <div class="bar" style="margin-top:8px"><button data-lrm="${i}" class="danger">Remove lamp</button></div></details>`).join('') +
+    '<div class="bar" style="margin-top:8px"><button id="addLamp">Add lamp</button></div><div class="hint">Visitors see the 4 nearest lamps at once, fewer on weak computers.</div>';
+  box.querySelectorAll('[data-k]').forEach(inp => inp.oninput = () => {
+    const l = r.lamps[+inp.dataset.l], k = inp.dataset.k, v = k === 'color' ? inp.value : parseFloat(inp.value); if (k !== 'color' && isNaN(v)) return;
+    l[k] = k === 'power' ? v / 100 : k === 'range' ? num(v, 1, 100) : v; l.own = true; if (k === 'power') inp.parentElement.querySelector('b').textContent = v + '%'; touch();
+  });
+  box.querySelectorAll('details').forEach((d, i) => d.ontoggle = () => { if (d.open && selLamp !== r.lamps[i]) { selLamp = r.lamps[i]; draw(); } });
+  box.querySelectorAll('[data-lrm]').forEach(b => b.onclick = () => { r.lamps.splice(+b.dataset.lrm, 1); drawLamps(); touch(); });
+  $('addLamp').onclick = () => {
+    const [x, z] = r.free ? ahead(r) : [0, 0], l = {x: Math.round(x * 4) / 4, z: Math.round(z * 4) / 4, y: Math.round((r.free ? floorAt(r, x, z) + 3 : r.h - 0.4) * 10) / 10, color: '#fff4e6', power: 1};
+    r.lamps = r.lamps || []; r.lamps.push(l); selLamp = l; drawLamps(); touch();
+  };
 }
 
 // ---- Side panel: works ------------------------------------------------------------------------------------------
@@ -542,8 +738,10 @@ function setType(a, t) {
   const old = fileKey(a), v = a[old]; delete a[old];
   if (t) a.type = t; else delete a.type;
   a[fileKey(a)] = v || '';
-  if (t === 'sculpture') { a.x = a.x || 0; a.z = a.z || 0; a.size = a.size || 1.2; delete a.wall; delete a.at; delete a.h; }
-  else { a.wall = a.wall || 'back'; a.at = a.at || 0; a.h = a.h || 1.4; delete a.x; delete a.z; delete a.size; delete a.spin; }
+  if (a.node) { if (t !== 'video') delete a.sound; return; }
+  if (roomOf(a).free) { if (t === 'sculpture') a.size = a.size || 1.8; else { a.h = a.h || 1.4; delete a.size; delete a.spin; } if (t !== 'video') delete a.sound; return placeFree(a, roomOf(a), a.x || 0, a.z || 0); }
+  if (t === 'sculpture') { a.x = a.x || 0; a.z = a.z || 0; a.size = a.size || 1.8; delete a.wall; delete a.at; delete a.h; }
+  else { a.wall = a.wall || 'back'; a.at = a.at || 0; a.h = a.h || 1.4; delete a.x; delete a.z; delete a.size; delete a.spin; delete a.turn; delete a.plinth; }
   if (t !== 'video') delete a.sound;
 }
 function panelWork() {
@@ -552,7 +750,7 @@ function panelWork() {
   sel.hidden = !data.art.length;
   const a = selWork, box = $('workBox');
   if (!a || !data.art.includes(a)) { selWork = null; box.innerHTML = '<p class="hint">' + (data.art.length ? 'Choose a work above, or click a dot on the plan.' : 'No works yet.') + '</p>'; return; }
-  const sc = a.type === 'sculpture', t = {'': 'Painting', photo: 'Photograph', video: 'Video', sculpture: 'Sculpture'};
+  const sc = a.type === 'sculpture', inSpace = !!roomOf(a).free, t = {'': 'Painting', photo: 'Photograph', video: 'Video', sculpture: 'Sculpture'};
   const txt = (k, label) => `<label>${label} <input data-k="${k}" value="${esc(a[k])}"></label>`;
   box.innerHTML = `
     <label>Type <select id="wType">${Object.keys(t).map(k => `<option value="${k}" ${(a.type || '') === k ? 'selected' : ''}>${t[k]}</option>`).join('')}</select></label>
@@ -563,11 +761,14 @@ function panelWork() {
     <label>Description <textarea data-k="desc">${esc(a.desc)}</textarea></label>
     <label>File (for example art/my-picture.jpg) <input id="wFile" value="${esc(a[fileKey(a)])}"></label>
     <div class="bar" style="margin-top:6px"><button id="wPick">Choose file...</button></div>
-    <label>Room <select id="wRoom">${data.rooms.map(r => `<option value="${esc(r.id)}" ${roomOf(a) === r ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
-    ${sc ? `<div class="two"><label>x in room (m) <input id="wx" type="number" step="0.5" value="${a.x || 0}"></label><label>z in room (m) <input id="wz" type="number" step="0.5" value="${a.z || 0}"></label></div>
-            <label>Height (m) <input id="wsize" type="number" step="0.1" min="0.2" value="${a.size || 1.2}"></label>
-            <label>Plinth height (m, 0 for none) <input id="wplinth" type="number" step="0.1" min="0" value="${a.plinth !== undefined ? a.plinth : 0.9}"></label>
-            <label class="chk"><input id="wspin" type="checkbox" ${a.spin ? 'checked' : ''}>Turns slowly</label>`
+    ${a.node ? '<p class="hint">This is the object "' + esc(a.node) + '" in your Blender file. ' + (sc ? '' : 'Choose a file only if you want another picture or video on it. ') + 'To move it, change it in Blender and use "Replace the Blender file".</p>' : ''}
+    <label ${a.node ? 'hidden' : ''}>Room <select id="wRoom">${data.rooms.map(r => `<option value="${esc(r.id)}" ${roomOf(a) === r ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+    ${a.node ? '' : (sc || inSpace) ? `<div class="two"><label>x in room (m) <input id="wx" type="number" step="0.5" value="${a.x || 0}"></label><label>z in room (m) <input id="wz" type="number" step="0.5" value="${a.z || 0}"></label></div>
+            <div class="two"><label>Height (m) <input id="${sc ? 'wsize' : 'wh'}" type="number" step="0.1" min="0.2" value="${sc ? a.size || 1.2 : a.h || 1.4}"></label>
+            <label>Turn (degrees) <input id="wturn" type="number" step="15" value="${a.turn || 0}"></label></div>
+            ${inSpace ? `<label>${sc ? 'Floor height' : 'Height of its middle'} (m) <input id="wy" type="number" step="0.1" value="${a.y || 0}"></label>` : ''}
+            ${sc ? `<label>Plinth height (m, 0 to stand on the floor) <input id="wplinth" type="number" step="0.1" min="0" value="${a.plinth || 0}"></label>
+            <label class="chk"><input id="wspin" type="checkbox" ${a.spin ? 'checked' : ''}>Turns slowly</label>` : ''}`
          : `<div class="two"><label>Wall <select id="wWall">${WALLS.map(w => `<option value="${w}" ${a.wall === w ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
             <label>Position along wall (m) <input id="wat" type="number" step="0.5" value="${a.at || 0}"></label></div>
             <label>Height on wall (m) <input id="wh" type="number" step="0.1" min="0.2" value="${a.h || 1.4}"></label>`}
@@ -578,20 +779,31 @@ function panelWork() {
     if (k === 'title') sel.options[sel.selectedIndex].textContent = v || '(untitled)'; touch();
   });
   $('wType').onchange = e => { setType(a, e.target.value); panelWork(); touch(); };
-  $('wFile').oninput = e => { a[fileKey(a)] = e.target.value; touch(); };
+  $('wFile').oninput = e => { a[fileKey(a)] = e.target.value; if (a.node) a.swap = true; touch(); };
   $('wPick').onclick = async () => {
     const f = (await pick(a.type === 'video' ? 'video/*' : a.type === 'sculpture' ? '.glb' : 'image/*', false))[0]; if (!f) return;
-    try { const r = await addFile(f); a[fileKey(a)] = r.path; $('wFile').value = r.path; touch(); setStatus('Added ' + r.path + (r.note ? ' (' + r.note + ')' : '') + '. It shows in Preview.'); } catch (err) { setStatus(err.message); }
+    try { const r = await addFile(f); a[fileKey(a)] = r.path; if (a.node) a.swap = true; $('wFile').value = r.path; touch(); setStatus('Added ' + r.path + (r.note ? ' (' + r.note + ')' : '') + '. It shows in Preview.'); } catch (err) { setStatus(err.message); }
   };
-  $('wRoom').onchange = e => { a.room = e.target.value; touch(); };
+  $('wRoom').onchange = e => { toRoom(a, data.rooms.find(r => r.id === e.target.value)); panelWork(); touch(); };
   const numIn = (id, key) => { if ($(id)) $(id).oninput = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { a[key] = v; touch(); } }; };
-  numIn('wx', 'x'); numIn('wz', 'z'); numIn('wsize', 'size'); numIn('wplinth', 'plinth'); numIn('wat', 'at'); numIn('wh', 'h');
+  numIn('wx', 'x'); numIn('wz', 'z'); numIn('wsize', 'size'); numIn('wplinth', 'plinth'); numIn('wat', 'at'); numIn('wturn', 'turn'); numIn('wy', 'y'); numIn('wh', 'h');
   if ($('wWall')) $('wWall').onchange = e => { a.wall = e.target.value; touch(); };
   if ($('wspin')) $('wspin').onchange = e => { a.spin = e.target.checked; touch(); };
   if ($('wsound')) $('wsound').onchange = e => { a.sound = e.target.checked; touch(); };
   $('delWork').onclick = () => { if (!confirm('Delete "' + (a.title || 'this work') + '"?')) return; data.art = data.art.filter(w => w !== a); selWork = null; panelWork(); touch(); drawSent(); };
 }
 $('workSel').onchange = e => { selWork = data.art[+e.target.value]; panelWork(); draw(); };
+// A work in a space from Blender has a place (x, z), a height and a turn, because there are no four straight walls
+function toRoom(a, r) {
+  const was = roomOf(a); a.room = r.id;
+  if (r.free) { delete a.wall; delete a.at; placeFree(a, r, ...ahead(r)); }
+  else if (was.free) { delete a.y; delete a.turn; if (a.type === 'sculpture') a.x = a.z = 0; else { delete a.x; delete a.z; Object.assign(a, freeSpot(r)); } }
+}
+function placeFree(a, r, x, z) {                 // sculptures stand on the floor, pictures go to the nearest wall
+  const y = floorAt(r, x, z, a.type === 'sculpture' ? a.y : a.y !== undefined ? a.y - 1.7 : undefined), round = v => Math.round(v * 100) / 100;
+  if (a.type === 'sculpture') { a.x = Math.round(x * 4) / 4; a.z = Math.round(z * 4) / 4; a.y = round(y); return; }
+  const w = spaceWall(r, x, z); a.x = round(w ? w.x : x); a.z = round(w ? w.z : z); if (w) a.turn = Math.round(w.turn); a.y = round(y + 1.7);
+}
 function freeSpot(r) {                         // the first wall position in a room that is not taken and not in a doorway
   for (const wall of ['back', 'left', 'right', 'front']) {
     const len = wall === 'back' || wall === 'front' ? r.w : r.d;
@@ -603,7 +815,7 @@ function freeSpot(r) {                         // the first wall position in a r
   }
   return {wall: 'back', at: 0};
 }
-const blankWork = (room, spot) => ({title: 'New work', artist: '', year: '', medium: '', desc: '', price: 'Not for sale', contact: '', img: '', h: 1.4, room: room.id, wall: spot.wall, at: spot.at});
+const blankWork = (room, spot) => { const a = {title: 'New work', artist: '', year: '', medium: '', desc: '', price: 'Not for sale', contact: '', img: '', h: 1.4, room: room.id, wall: spot.wall, at: spot.at}; if (room.free) toRoom(a, room); return a; };
 $('addWork').onclick = () => {
   const room = selRoom || data.rooms[0], a = blankWork(room, freeSpot(room));
   data.art.push(a); selWork = a; panelWork(); touch();
@@ -628,8 +840,8 @@ const dbKeys = () => dbDo('readonly', s => s.getAllKeys()), dbGet = k => dbDo('r
 function pick(accept, multiple) {
   return new Promise(res => { const i = $('pick'); i.accept = accept; i.multiple = !!multiple; i.value = ''; i.onchange = () => res([...i.files]); i.click(); });
 }
-async function addFile(file) {
-  const {folder, name, blob, note} = await prepareFile(file);
+async function addFile(file, space) {
+  const {folder, name, blob, note} = await prepareFile(file, space);
   const path = folder + '/' + name;
   try { await dbPut(path, {blob, size: blob.size, added: Date.now()}); } catch (e) { throw new Error('This browser cannot keep files (private window?).'); }
   refreshFiles(); return {path, note};
@@ -691,7 +903,7 @@ async function shrinkAll() {
   }
   for (const p of models) {
     const old = await getBlob(p); if (!old) continue;
-    const r = await shrinkGlb(old); if (!r.changed || r.blob.size >= old.size) continue;
+    const r = await shrinkGlb(old, data.rooms.some(q => q.model === p) ? 2048 : 1024); if (!r.changed || r.blob.size >= old.size) continue;
     await dbPut(keyOf(p), {blob: r.blob, size: r.blob.size, added: Date.now()}); done.push(p + ': ' + MB(old.size) + ' to ' + MB(r.blob.size) + ' (textures)');
   }
   refreshFiles(); touch(); panelWork(); return done;
@@ -751,7 +963,7 @@ $('save').onclick = () => {
 $('load').onclick = () => $('loadIn').click();
 $('loadIn').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
-  f.text().then(t => { data = normalize(JSON.parse(t)); selRoom = null; selWork = null; refresh(); fit(); touch(); setStatus('Loaded ' + f.name + '.'); }).catch(() => setStatus('That file could not be read.'));
+  f.text().then(t => { data = normalize(JSON.parse(t)); selRoom = null; selWork = null; refresh(); fit(); touch(); loadSpaces(); setStatus('Loaded ' + f.name + '.'); }).catch(() => setStatus('That file could not be read.'));
   e.target.value = '';
 };
 $('preview').onclick = () => { touch(); window.open('gallery.html?preview=1' + draftId, '_blank'); };
@@ -763,7 +975,7 @@ function start(d) {
   if (draft && draft !== serialize(data)) {
     $('draftTime').textContent = localStorage.getItem(CLOUD.draftKey + '-time') || 'earlier';
     $('draft').hidden = false;
-    $('restore').onclick = () => { data = normalize(JSON.parse(draft)); selRoom = data.rooms[0]; selWork = null; $('draft').hidden = true; refresh(); fit(); draw(); };
+    $('restore').onclick = () => { data = normalize(JSON.parse(draft)); selRoom = data.rooms[0]; selWork = null; $('draft').hidden = true; refresh(); fit(); draw(); loadSpaces(); };
     $('discard').onclick = () => { try { localStorage.removeItem(CLOUD.draftKey); } catch (e) {} $('draft').hidden = true; };
   }
 }

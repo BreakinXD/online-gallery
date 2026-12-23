@@ -10,7 +10,8 @@ async function resizeImage(file, max = 1600) {
   return {w, h, blob: await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85))};
 }
 // Checks a file and makes it lighter: which folder it belongs in, its new name, its content, and a note about its size
-async function prepareFile(file) {
+// space: a whole space made in Blender, which may be larger and keeps sharper textures
+async function prepareFile(file, space) {
   const ext = extOf(file.name); let folder, blob = file, name = slug(file.name) + '.' + ext, note = '';
   if (file.type.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) {
     folder = 'art'; const r = await resizeImage(file); blob = r.blob; name = slug(file.name) + '.jpg'; note = r.w + ' x ' + r.h + ', ' + kb(blob.size);
@@ -19,11 +20,12 @@ async function prepareFile(file) {
     folder = 'video'; note = file.size > 20e6 ? 'large video, ' + kb(file.size) + '. Under about 20 MB loads faster' : kb(file.size);
     if (ext === 'mov') note += '. MP4 (H.264) plays on every browser, MOV may not';
   } else if (ext === 'glb') {
-    if (file.size > 20e6) throw new Error('This model is ' + kb(file.size) + ', which is too heavy for weak computers. Use a simpler model (under about 5 MB).');
-    await checkGlb(file); folder = 'models'; const r = await shrinkGlb(file); blob = r.blob; note = r.changed ? 'textures shrunk, ' + kb(file.size) + ' to ' + kb(blob.size) : kb(file.size);
+    if (file.size > (space ? 80e6 : 20e6)) throw new Error('This model is ' + kb(file.size) + ', which is too heavy for weak computers. Use a simpler model (under about 5 MB).');
+    await checkGlb(file); folder = 'models'; const r = await shrinkGlb(file, space ? 2048 : 1024); blob = r.blob; if (blob.size > 25e6) throw new Error('This file is still ' + kb(blob.size) + ' after shrinking its pictures, and 25 MB is the most that can be stored. Use fewer triangles or smaller textures.'); note = r.changed ? 'textures shrunk, ' + kb(file.size) + ' to ' + kb(blob.size) : kb(file.size);
     if (blob.size > 5e6) note += '. Over 5 MB loads slowly on weak computers';
   }
   else if (file.type.startsWith('audio/') || ['mp3', 'ogg', 'm4a', 'wav'].includes(ext)) { if (file.size > 25e6) throw new Error('This music file is ' + kb(file.size) + '. Files over 25 MB cannot be uploaded. Use a smaller MP3.'); folder = 'music'; note = file.size > 8e6 ? 'large file, ' + kb(file.size) : kb(file.size); }
+  else if (ext === 'blend') throw new Error('A .blend file only opens in Blender. In Blender choose File, Export, glTF 2.0, format "glTF Binary (.glb)", and add that file here.');
   else throw new Error('This kind of file is not supported (use an image, MP4 video, .glb model or MP3).');
   return {folder, name, blob, note};
 }
@@ -37,6 +39,7 @@ async function checkGlb(blob) {                 // a model must be one complete 
   const buf = await blob.arrayBuffer(), dv = new DataView(buf);
   if (buf.byteLength < 20 || dv.getUint32(0, true) !== 0x46546C67) throw new Error('This is not a .glb model. Export it as glTF Binary (.glb).');
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, dv.getUint32(12, true))));
+  if ((json.extensionsUsed || []).some(x => /draco|meshopt|basisu/i.test(x))) throw new Error('This model is compressed in a way the gallery cannot read. Export it again from Blender with Compression off.');
   if ([...json.buffers || [], ...json.images || []].some(x => x.uri && !/^data:/.test(x.uri))) throw new Error('This model needs extra files from another place. Export it again as one .glb file with everything inside.');
 }
 async function shrinkGlb(blob, maxPx = 1024) {

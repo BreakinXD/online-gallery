@@ -32,7 +32,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `talks.js`, `account.js` or `account.css`: raise the number in `?v=8` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `talks.js`, `blender.js`, `account.js` or `account.css`: raise the number in `?v=9` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 
@@ -211,14 +211,26 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - Someone who opened an exhibition can still open its files for up to a day after it closes, because file addresses last that long.
 - The free Supabase plan pauses after a week without activity, allows 5 GB of downloads a month, and makes no backups.
 
+## Exhibitions made in Blender
+
+In the editor, under Rooms, press **Add a space from Blender...** and choose a `.glb` file. It can become the whole exhibition or stand next to your rooms. Visitors walk on the model itself: any shape, stairs, ramps and floors above each other.
+
+1. Work in metres, with a real floor. Visitors are 1.75 m tall, climb steps up to 45 cm and need openings about 0.8 m wide.
+2. Name objects so the gallery knows them: `Start` (an empty: visitors begin here and look along its Y arrow), `Speaker...`, `Art My title`, `Painting...`, `Photo...`, `Video...`, `Sculpture...` (works with a label), `Through...` (no collision), `Sky...` (background only). Custom properties called `title`, `artist`, `year`, `medium`, `desc`, `price` and `contact` fill in the label.
+3. Point and spot lights become lamps. Area lights are not exported by Blender, and the sun is not used. Most materials keep only their colour, picture and glow. For the most beautiful light, bake it into the textures and tick **The light is baked** in the editor.
+4. File > Export > glTF 2.0, format **glTF Binary (.glb)**, with **Punctual Lights**, **Custom Properties** and **Apply Modifiers** on and **Compression** off. Aim for under 5 MB and 150,000 triangles; 25 MB is the most that can be stored.
+
+In the editor you can then change sound, lamps, brightness, background colour and labels, and add more works. **Replace the Blender file...** loads a newer version and keeps those changes.
+
 ## Things you can set by hand in exhibition.json
 
-Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `lighting` (`panels` or `spots`), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`.
+Rooms: `speakers` (a list like `[{"x":6,"z":-5,"music":["music/a.mp3"],"volume":1,"range":14}]`, an empty list means a silent room), `lighting` (`panels` or `spots`), `wall` and `floor` (a style name), `floorColor`, `wallImage`, `floorImage`, `wallScale`, `floorScale` (metres per tile), `text` (`{"title":"..","body":"..","wall":"left","at":0}`), `model` (a room made in Blender, for example `"models/room-hall.glb"`), `baked`, `light` (brightness, 1 is normal, 0 is dark), `lamps` (a list like `[{"x":0,"z":0,"y":3.8,"color":"#ff8800","power":1,"range":22}]`). `free`, `shift` and `start` belong to a space from Blender and are set by the editor.
 
-Exhibition: `cover` (the picture on the home screen, for example `"art/themonkbythesea.jpg"`, otherwise the first picture is used), `online` (`false` turns other visitors off), `trackers` (a list of tracker addresses, only for advanced use), `start` (the id of the first room), `wallSound` (0 to 1, default 0.5). Works: `plinth` (sculpture, in metres), `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `gallery.html`.
+Exhibition: `cover` (the picture on the home screen, for example `"art/themonkbythesea.jpg"`, otherwise the first picture is used), `online` (`false` turns other visitors off), `trackers` (a list of tracker addresses, only for advanced use), `start` (the id of the first room), `wallSound` (0 to 1, default 0.5). Works: `plinth` (sculpture, in metres, none by default, so it stands on the floor), `turn` (degrees), `type` (`photo`, `video` or `sculpture`), `img` / `video` / `model`, `h` (height on the wall) or `size` (sculpture height), `sound` (video), `spin` (sculpture). Images, videos and 3D models only load on your GitHub Pages address, not when you double-click `gallery.html`.
 
 ## Tips
 
 - Images: about 1600 pixels on the long side, JPG, under 1 MB. Video: MP4 (H.264), under about 20 MB. Music: MP3, a few MB.
 - Only use music, images and models you made or have the licence to use on a public website.
-- Rooms made in Blender: export a `.glb` (glTF Binary, no compression) and keep the walls and doorways where they are.
+- One rectangular room with a Blender model over it (`model` on a room, by hand): export a `.glb` (glTF Binary, no compression) and keep the walls and doorways where they are.
+- For a whole space of any shape, use **Add a space from Blender...** in the editor (see below).

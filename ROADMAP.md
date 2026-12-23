@@ -10,6 +10,8 @@ The idea: a private editor where you build an exhibition (room sizes, walls, flo
 - [x] Photographs, video screens, sculptures (3D models)
 - [x] Entrance text, wall texts, suggested path
 - [x] Optional rooms made in Blender (kept as an extra, not required)
+- [x] Whole exhibitions made in Blender: upload a `.glb`, then change sound, lamps and labels in the editor
+- [x] Sculptures stand on the floor (a plinth is optional)
 
 ## Phase B: the private editor (runs in the browser, free, no server needed yet)
 Rooms are rectangles joined by doorways. You edit on a top-down floor plan and test by walking in.
@@ -50,7 +52,7 @@ Rooms are rectangles joined by doorways. You edit on a top-down floor plan and t
 
 ## What we sacrifice, on purpose
 - No real shadows or reflections. Lights are decorative fixtures with a soft glow on the wall, not real lights.
-- Rooms are rectangles joined by doorways. Curved or unusual architecture needs Blender.
+- Rooms built in the editor are rectangles joined by doorways. Any other shape comes from Blender (Add a space from Blender).
 - The editor is a floor plan with click and drag, not a full 3D editor.
 - Few visitors per room, because multiplayer costs server money.
 
