@@ -13,6 +13,9 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `GLTFLoader.js`: loads 3D models
 - `net.js`: lets visitors see each other (loaded only when someone enters)
 - `my.html`: log in, and see, publish and delete your online exhibitions
+- `works.html`: where artists upload their works and send them to an exhibition
+- `account.css`, `account.js`: the look and the small helpers shared by `my.html` and `works.html`
+- `files.js`: checks and shrinks files, used by the editor and `works.html`
 - `config.js`: the address and public key of your Supabase project
 - `cloud.js`: opens published exhibitions (`index.html?show=...`)
 - `supabase.js`: the Supabase library (version 2.121.0, MIT licence), used by the editor and `my.html`
@@ -83,7 +86,7 @@ With a Supabase project connected, exhibitions can live in an account instead of
 
 **Setting it up (once)**
 
-1. In Supabase, open **SQL Editor**, paste all of `supabase/schema.sql` and press **Run**. Run it again whenever that file changes; it keeps your data.
+1. In Supabase, open **SQL Editor**, paste all of `supabase/schema.sql` and press **Run**. Run it again whenever that file changes; it keeps your data. The oldest confirmed account becomes the gallery owner, and the result shows its email. If the result is empty, create your account on `my.html` first and run the file again.
 2. Under **Authentication > URL Configuration**, set the Site URL to your `my.html` address and add the same address under Redirect URLs.
 3. Put the Project URL and the publishable key (`sb_publishable_...`) in `config.js`. Never put a secret key (`sb_secret_...`) there.
 4. Supabase's own emails (confirm an account, new password) only reach members of your Supabase team, and only a few per hour. Before other people sign up, connect a mail service under **Authentication > Emails > SMTP Settings**, or turn on Google log in under **Authentication > Sign In / Providers**. The Google button appears on `my.html` by itself.
@@ -95,9 +98,24 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - **Publish** in My exhibitions gives it one link, with an opening and a closing date if you like. Visitors see a copy from the moment you publish, so you can keep editing. Press **Publish latest version** to show your changes.
 - Before the opening date and after the closing date, the link only shows the title and the date.
 
+**Who can publish**
+
+- Everyone with an account can make private drafts. Only the gallery owner and the people the owner approves can publish. Others press **Ask to publish**, and the owner approves them under **People** on `my.html`.
+- Removing an approval also takes that person's published exhibitions offline. Their drafts stay.
+- To let everyone publish without approval, set `anyone_can_publish` to `true` in the `limits` table in Supabase.
+
+**Works from artists**
+
+1. On `my.html`, press **Invite artists** at an exhibition and send the link to your artists.
+2. An artist opens the link, logs in, uploads an image, MP4 video or `.glb` model with its label, confirms that they may show it, and sends it. Images and model textures are shrunk like in the editor.
+3. You open the exhibition in the editor and see the work under **Works from artists**. **Hang it** puts a copy in the selected room, with its label. **Decline** removes it from the list. Press **Save online**, and the artist sees that the work was accepted.
+
+- An artist's works are private: only the artist and the owner of an exhibition they sent them to can see them.
+- If an artist deletes a work you already hung, your exhibition keeps its copy. Delete the work in the editor to take it down.
+
 **Good to know**
 
-- Each account can have 5 exhibitions and about 100 MB of files, and one file can be 25 MB. The first two are in the `limits` table in Supabase.
+- Each account can have 5 exhibitions, 50 works and about 100 MB of files, and one file can be 25 MB. The first three are in the `limits` table in Supabase.
 - Someone who opened an exhibition can still open its files for up to a day after it closes, because file addresses last that long.
 - The free Supabase plan pauses after a week without activity, allows 5 GB of downloads a month, and makes no backups.
 
