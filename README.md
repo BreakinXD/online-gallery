@@ -14,6 +14,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `GLTFLoader.js`: loads 3D models
 - `net.js`: lets visitors see each other (loaded only when someone enters)
 - `my.html`: log in, and see, publish and delete your online exhibitions
+- `privacy.html`: the privacy policy, which Google log in requires. Keep it true when the site starts keeping something new
 - `works.html`: where artists upload their works and send them to an exhibition
 - `account.css`, `account.js`: the look and the small helpers shared by `my.html` and `works.html`
 - `files.js`: checks and shrinks files, used by the editor, `works.html` and `my.html`
@@ -93,7 +94,7 @@ With a Supabase project connected, exhibitions can live in an account instead of
 2. Under **Authentication > URL Configuration**, set the Site URL to your `my.html` address and add the same address under Redirect URLs.
 3. Put the Project URL and the publishable key (`sb_publishable_...`) in `config.js`. Never put a secret key (`sb_secret_...`) there.
 4. Supabase's own emails (confirm an account, new password) only reach members of your Supabase team, and only a few per hour. Before other people sign up, connect a mail service under **Authentication > Emails > SMTP Settings**, or turn on Google log in (next step), which sends no emails.
-5. For Google log in, open [Google Auth Platform](https://console.cloud.google.com/auth/overview), register the app with the audience **External**, and press **Publish app** under **Audience**. Under **Clients**, create a client of the type **Web application** and add the Callback URL that Supabase shows under **Authentication > Sign In / Providers > Google** as an authorized redirect URI. Then paste the client ID and client secret into that same Supabase page and switch Google on. Never put the client secret in this repo. The Google button appears on `my.html` by itself.
+5. For Google log in, open [Google Auth Platform](https://console.cloud.google.com/auth/overview), register the app with the audience **External**, fill in the home page and `privacy.html` addresses under **Branding**, and press **Publish app** under **Audience**. Under **Clients**, create a client of the type **Web application** and add the Callback URL that Supabase shows under **Authentication > Sign In / Providers > Google** as an authorized redirect URI. Then paste the client ID and client secret into that same Supabase page and switch Google on. Never put the client secret in this repo. The Google button appears on `my.html` by itself.
 
 **Using it**
 
