@@ -17,7 +17,9 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `my.html`: log in, and see, publish and delete your online exhibitions
 - `privacy.html`: the privacy policy, which Google log in requires. Keep it true when the site starts keeping something new
 - `works.html`: where artists upload their works and send them to an exhibition
-- `account.css`, `account.js`: the look and the small helpers shared by `my.html` and `works.html`
+- `compete.html`: the weekly competition: enter, vote, judge, see the winners, and run it
+- `winners.js`: hangs the competition's winners in the main gallery
+- `account.css`, `account.js`: the look and the small helpers shared by `my.html`, `works.html` and `compete.html`
 - `files.js`: checks and shrinks files, used by the editor, `works.html` and `my.html`
 - `config.js`: the address and public key of your Supabase project
 - `cloud.js`: lists published galleries and opens them (`gallery.html?show=...`)
@@ -26,7 +28,7 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
-**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `visitors.js`, `account.js` or `account.css`: raise the number in `?v=6` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `guestbook.js`, `winners.js`, `visitors.js`, `account.js` or `account.css`: raise the number in `?v=8` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
 
 ## Controls
 
@@ -143,6 +145,20 @@ With a Supabase project connected, exhibitions can live in an account instead of
 - People can remove their own messages. You can remove any message in your galleries, there or with **Guestbook** on `my.html`, which also works while a gallery is closed. The gallery owner (the first account) can also remove messages in other people's galleries, if they can visit them.
 - Messages written while a gallery was private stay hidden from other visitors if you open it for everyone.
 - One account can write 10 messages an hour (`comments_per_hour` in the `limits` table).
+
+**Weekly competition**
+
+1. Open `compete.html` while logged in as the gallery owner and press **Start the competition** under **Run the competition**. Nothing about it shows on the site before that.
+2. A round takes works for one week, and visitors and the jury vote in the next. Rounds change at midnight on Monday, in the time zone of the browser you started it with. A new round starts every week, so while one is voted on, the next one takes works.
+3. Add judges at any time with the email address of their account. They give each work a score from 1 to 10. Visitors have 3 votes each.
+4. The 3 best works of a round hang in the main gallery, in an extra room called "Weekly winners" that is added by itself. The winners of the last 4 rounds stay there. The room does not show up in the editor or in the preview.
+
+- Points: the work with the most votes gets all of the visitors' points, and the others their part of it. The jury's average scores count the same way, and both halves are added up. If only one side voted, that side decides alone.
+- You can change the numbers and the day under **Settings**.
+- Against fake accounts: voting needs a confirmed email address or Google log in, an account must be 24 hours old, each mailbox counts once (also `name+1@` and Gmail dots), and throwaway email services are blocked (table `competition_blocked_mail`). You see how many voters share one internet connection and can leave accounts out of the count.
+- Votes are secret until the round is counted. After that the winners' numbers are public, and other artists only see their own.
+- You see new works before the voting starts, and can take out what does not belong there, also later.
+- An artist who deletes a work also takes it out of the competition and the main gallery.
 
 **Good to know**
 

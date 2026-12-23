@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js?v=6"></script>
+<script src="support.js?v=8"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -144,10 +144,11 @@ canvas{display:block;touch-action:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="config.js?v=6"></script>
-<script src="cloud.js?v=6"></script>
-<script src="guestbook.js?v=6"></script>
-<script src="visitors.js?v=6"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script src="winners.js?v=8"></script>
+<script src="guestbook.js?v=8"></script>
+<script src="visitors.js?v=8"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
@@ -181,9 +182,9 @@ function loadData() {
   }
   if (SHOW) return new Promise(res => CLOUD.load(SHOW, (message, d, files, login) => {
     if (message) return showMessage(message, login);        // not open yet, closed, or not found: there is nothing to walk through
-    Object.assign(PREVIEW, files); set(d); res();
+    Object.assign(PREVIEW, files); WINNERS.add(d, SHOW, PREVIEW, () => { set(d); res(); });
   }));
-  return fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('no json'); return r.json(); }).then(set)
+  return fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('no json'); return r.json(); }).then(d => new Promise(res => WINNERS.add(d, '', PREVIEW, () => res(d)))).then(set)
     .catch(() => new Promise(res => { const s = document.createElement('script'); s.src = 'exhibition.js?v=' + Date.now(); s.onload = res; s.onerror = res; document.head.appendChild(s); }));
 }
 function showMessage(t, login) {

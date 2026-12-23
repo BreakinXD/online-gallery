@@ -1,4 +1,4 @@
--- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks).
+-- Database setup for the online gallery (accounts, private drafts, publishing, home screen, private galleries, works from artists, guestbooks, weekly competition).
 -- In Supabase: SQL Editor > New query > paste this whole file > Run. It is safe to run again after an update.
 -- Create your own account on my.html before you run it: the first account becomes the gallery owner. The result at the end shows who that is.
 
@@ -423,6 +423,338 @@ create policy "work files: add own" on storage.objects for insert to authenticat
   bucket_id = 'works' and name ~ '^[0-9a-f-]{36}/[0-9a-f]{40}\.[a-z0-9]{2,4}$' and split_part(name, '/', 1) = (select auth.uid())::text and public.has_storage_left());
 drop policy if exists "work files: delete own" on storage.objects;
 create policy "work files: delete own" on storage.objects for delete to authenticated using (bucket_id = 'works' and split_part(name, '/', 1) = (select auth.uid())::text);
+
+-- ======== The weekly competition (compete.html). ========
+-- A round has two weeks: artists enter works, then visitors and the jury vote. A new round starts every week, so while one is voted on, the next one takes works.
+-- Nothing has to run in the background: the first visitor after a round ends makes the database count it and start the next one (competition_settle).
+
+-- ---- Settings. The gallery owner changes most of them on compete.html, all of them can be changed in the Table Editor (table "competition"). ----
+create table if not exists public.competition (
+  id boolean primary key default true check (id),                                          -- there is only ever one row
+  running boolean not null default false,                                                  -- false: no new rounds start, the ones that started are finished
+  time_zone text not null default 'UTC',                                                   -- taken from the owner's browser when they press Start
+  turn_day int not null default 1 check (turn_day between 1 and 7),                        -- the day on which rounds change at midnight, 1 = Monday
+  winners int not null default 3 check (winners between 1 and 10),                         -- per round
+  jury_share int not null default 50 check (jury_share between 0 and 100),                 -- percent of the points that come from the jury, the rest from visitors
+  entries_each int not null default 1 check (entries_each between 1 and 10),               -- works per artist and round
+  votes_each int not null default 3 check (votes_each between 1 and 20),                   -- votes per visitor and round, each for another work
+  min_account_hours int not null default 24 check (min_account_hours between 0 and 720),   -- how old an account must be to vote
+  hang_rounds int not null default 4 check (hang_rounds between 1 and 26)                  -- the winners of this many rounds hang in the main gallery
+);
+insert into public.competition default values on conflict do nothing;
+
+-- Email services for throwaway addresses. Accounts with these addresses cannot vote. Add more in the Table Editor.
+create table if not exists public.competition_blocked_mail (domain text primary key check (domain = lower(domain)));
+insert into public.competition_blocked_mail (domain) values ('mailinator.com'), ('guerrillamail.com'), ('sharklasers.com'), ('10minutemail.com'), ('temp-mail.org'), ('tempmail.com'),
+  ('yopmail.com'), ('trashmail.com'), ('getnada.com'), ('dispostable.com'), ('maildrop.cc'), ('throwawaymail.com'), ('fakeinbox.com'), ('mintemail.com'), ('mohmal.com') on conflict do nothing;
+
+create table if not exists public.judges (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  added_at timestamptz not null default now()
+);
+create table if not exists public.rounds (
+  id int primary key,                                         -- round 1, 2, 3...
+  enter_from timestamptz not null,
+  vote_from timestamptz not null,
+  ends_at timestamptz not null,
+  closed boolean not null default false,                      -- true: the votes are counted
+  winners int,                                                -- the three below are filled in when the votes are counted
+  voters int,
+  judges int,
+  salt uuid not null default gen_random_uuid(),
+  check (enter_from < vote_from and vote_from < ends_at)
+);
+create table if not exists public.entries (
+  id uuid primary key default gen_random_uuid(),
+  round_id int not null references public.rounds (id) on delete cascade,
+  work_id uuid not null references public.works (id) on delete cascade,      -- an artist who deletes a work also takes it out of the competition
+  removed boolean not null default false,                     -- taken out by the gallery owner
+  created_at timestamptz not null default now(),
+  votes int, jury numeric, points numeric, place int,         -- filled in when the votes are counted. jury: the average, 0 to 10
+  unique (round_id, work_id)
+);
+create index if not exists entries_work on public.entries (work_id);
+-- Who takes part in the vote of a round. One row per person, and one per mailbox.
+create table if not exists public.ballots (
+  round_id int not null references public.rounds (id) on delete cascade,
+  voter uuid not null references auth.users (id) on delete cascade,
+  mailbox text,                                               -- the email address without the parts that can be varied freely. Erased when the votes are counted
+  network text,                                               -- a fingerprint of the internet address, to spot many accounts from one place. Erased when the votes are counted
+  counted boolean not null default true,                      -- false: the gallery owner does not trust this account
+  created_at timestamptz not null default now(),
+  primary key (round_id, voter),
+  unique (round_id, mailbox)
+);
+create table if not exists public.votes (
+  entry_id uuid not null references public.entries (id) on delete cascade,
+  round_id int not null,
+  voter uuid not null,
+  primary key (entry_id, voter),
+  foreign key (round_id, voter) references public.ballots (round_id, voter) on delete cascade
+);
+create index if not exists votes_voter on public.votes (round_id, voter);
+create table if not exists public.scores (
+  entry_id uuid not null references public.entries (id) on delete cascade,
+  judge uuid not null references auth.users (id) on delete cascade,
+  score int not null check (score between 1 and 10),
+  primary key (entry_id, judge)
+);
+
+-- No rules for any of these tables: only the functions below can read or change them.
+alter table public.competition enable row level security;
+alter table public.competition_blocked_mail enable row level security;
+alter table public.judges enable row level security;
+alter table public.rounds enable row level security;
+alter table public.entries enable row level security;
+alter table public.ballots enable row level security;
+alter table public.votes enable row level security;
+alter table public.scores enable row level security;
+revoke all on public.competition, public.competition_blocked_mail, public.judges, public.rounds, public.entries, public.ballots, public.votes, public.scores from anon, authenticated;
+
+-- ---- Rounds ----
+-- The next change of rounds: midnight on the chosen day, at least three days away, so no week is too short
+create or replace function public.competition_next_turn(p_from timestamptz) returns timestamptz language sql stable set search_path = '' as $$
+  select min(d at time zone c.time_zone) from public.competition c, generate_series(date_trunc('day', p_from at time zone c.time_zone), date_trunc('day', p_from at time zone c.time_zone) + interval '11 days', interval '1 day') d
+  where extract(isodow from d) = c.turn_day and d at time zone c.time_zone >= p_from + interval '3 days'
+$$;
+-- Counts a round. The best work of the visitors gets all their points and the others their part of it, and the same for the jury.
+-- A judge who took part but gave a work no score counts as 0 for it. If only one side voted, that side decides alone.
+create or replace function public.competition_count(p_round int) returns void language plpgsql set search_path = '' as $$
+declare c public.competition;
+begin
+  select * into c from public.competition;
+  with panel as (select distinct s.judge from public.scores s join public.entries e on e.id = s.entry_id join public.judges j on j.user_id = s.judge where e.round_id = p_round),
+  raw as (select e.id, e.created_at,
+      (select count(*) from public.votes v join public.ballots b on b.round_id = v.round_id and b.voter = v.voter
+        where v.entry_id = e.id and b.counted and not exists (select 1 from public.judges j where j.user_id = v.voter)) as votes,
+      coalesce((select sum(coalesce(s.score, 0))::numeric / count(*) from panel p left join public.scores s on s.entry_id = e.id and s.judge = p.judge where p.judge <> w.owner), 0) as jury
+    from public.entries e join public.works w on w.id = e.work_id where e.round_id = p_round and not e.removed),
+  best as (select max(votes)::numeric as votes, max(jury) as jury from raw),
+  sums as (select r.*, round(case when b.votes = 0 and b.jury = 0 then 0 when b.jury = 0 then 100 * r.votes / b.votes when b.votes = 0 then 100 * r.jury / b.jury
+      else c.jury_share * r.jury / b.jury + (100 - c.jury_share) * r.votes / b.votes end, 1) as points from raw r, best b),
+  ranked as (select s.*, row_number() over (order by s.points desc, s.jury desc, s.votes desc, s.created_at, s.id) as place from sums s)
+  update public.entries e set votes = r.votes, jury = round(r.jury, 1), points = r.points, place = case when r.points > 0 then r.place end from ranked r where r.id = e.id;
+  update public.rounds r set closed = true, winners = c.winners,
+    voters = (select count(distinct v.voter) from public.votes v join public.ballots b on b.round_id = v.round_id and b.voter = v.voter
+      where v.round_id = p_round and b.counted and not exists (select 1 from public.judges j where j.user_id = v.voter)),
+    judges = (select count(distinct s.judge) from public.scores s join public.entries e on e.id = s.entry_id join public.judges j on j.user_id = s.judge where e.round_id = p_round)
+    where r.id = p_round;
+  update public.ballots set mailbox = null, network = null where round_id = p_round;
+end $$;
+-- Brings the competition up to date. Every function that people can call starts with it.
+create or replace function public.competition_settle() returns void language plpgsql set search_path = '' as $$
+declare r record; go boolean := (select running from public.competition); turn timestamptz;
+begin
+  if not exists (select 1 from public.rounds where not closed and ends_at <= now()) and (not go or exists (select 1 from public.rounds where vote_from > now())) then return; end if;
+  perform pg_advisory_xact_lock(hashtext('competition'));
+  for r in select id from public.rounds where not closed and ends_at <= now() order by id loop perform public.competition_count(r.id); end loop;
+  if go and not exists (select 1 from public.rounds where vote_from > now()) then
+    turn := greatest(public.competition_next_turn(now()), (select max(ends_at) from public.rounds));            -- never two votes at the same time
+    insert into public.rounds (id, enter_from, vote_from, ends_at) select coalesce(max(id), 0) + 1, now(), turn, public.competition_next_turn(turn) from public.rounds;
+  end if;
+end $$;
+
+-- ---- Protection against fake accounts ----
+-- name+anything@ is the same mailbox as name@, and Gmail ignores dots
+create or replace function public.competition_mailbox(p_email text) returns text language sql immutable set search_path = '' as $$
+  select case when d in ('gmail.com', 'googlemail.com') then replace(n, '.', '') || '@gmail.com' else n || '@' || d end
+  from (select split_part(split_part(lower(p_email), '@', 1), '+', 1) as n, split_part(lower(p_email), '@', 2) as d) x
+$$;
+create or replace function public.competition_network(p_salt uuid) returns text language plpgsql stable set search_path = '' as $$
+declare h json := nullif(current_setting('request.headers', true), '')::json; a text := coalesce(h ->> 'cf-connecting-ip', trim(split_part(h ->> 'x-forwarded-for', ',', 1)));
+begin
+  if coalesce(a, '') = '' then return null; end if;
+  begin if family(a::inet) = 6 then a := network(set_masklen(a::inet, 64))::text; end if; exception when others then return null; end;          -- one home has a whole /64 of IPv6 addresses
+  return left(encode(sha256(convert_to(p_salt::text || a, 'UTF8')), 'hex'), 24);
+end $$;
+-- Why this account cannot vote, or null when it can. "new" goes away by itself when the account is old enough.
+create or replace function public.competition_vote_problem(p_round int) returns text language sql stable set search_path = '' as $$
+  select case when u.id is null then 'login'
+    when exists (select 1 from public.judges j where j.user_id = u.id) then 'judge'
+    when u.email_confirmed_at is null or u.email is null then 'email'
+    when exists (select 1 from public.competition_blocked_mail m where split_part(lower(u.email), '@', 2) = m.domain or split_part(lower(u.email), '@', 2) like '%.' || m.domain) then 'mail'
+    when exists (select 1 from public.ballots b where b.round_id = p_round and b.voter <> u.id and b.mailbox = public.competition_mailbox(u.email)) then 'twin'
+    when u.created_at > now() - make_interval(hours => c.min_account_hours) then 'new' end
+  from public.competition c left join auth.users u on u.id = auth.uid()
+$$;
+
+-- ---- What people can do ----
+create or replace function public.enter_competition(p_work uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare r public.rounds; w public.works;
+begin
+  perform public.competition_settle();
+  select * into r from public.rounds where vote_from > now() order by id limit 1;
+  if not found then raise exception 'The competition does not take works at the moment.'; end if;
+  select * into w from public.works x where x.id = p_work and x.owner = auth.uid();
+  if not found then raise exception 'This work was not found in your account.'; end if;
+  if w.type not in ('', 'photo') then raise exception 'Only paintings, drawings, digital images and photographs can take part.'; end if;
+  if not exists (select 1 from storage.objects o where o.bucket_id = 'works' and o.name = w.owner || '/' || w.file) then raise exception 'The picture of this work is missing. Upload it again.'; end if;
+  if exists (select 1 from public.judges j where j.user_id = auth.uid()) then raise exception 'You are in the jury, so you cannot enter your own work.'; end if;
+  if exists (select 1 from public.entries e join public.works x on x.id = e.work_id join public.rounds o on o.id = e.round_id where x.owner = w.owner and x.file = w.file and e.place <= o.winners) then raise exception 'This work has already won. Enter another one.'; end if;
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text));             -- one at a time per person, so the limit below holds
+  if exists (select 1 from public.entries e where e.round_id = r.id and e.work_id = p_work) then return; end if;
+  if (select count(*) from public.entries e join public.works x on x.id = e.work_id where e.round_id = r.id and x.owner = auth.uid()) >= (select entries_each from public.competition) then
+    raise exception 'You have entered as many works as one artist can in this round. Take one back first.';
+  end if;
+  insert into public.entries (round_id, work_id) values (r.id, p_work);
+end $$;
+create or replace function public.withdraw_entry(p_entry uuid) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.entries e using public.rounds r where e.id = p_entry and r.id = e.round_id and r.vote_from > now() and not e.removed and public.owns_work(e.work_id);
+  if not found then raise exception 'You can only take a work back before the voting starts.'; end if;
+end $$;
+create or replace function public.cast_vote(p_entry uuid, p_on boolean) returns void language plpgsql security definer set search_path = '' as $$
+declare r public.rounds; artist uuid; c public.competition; me auth.users; problem text;
+begin
+  perform public.competition_settle();
+  select * into c from public.competition;
+  select w.owner into artist from public.entries e join public.works w on w.id = e.work_id where e.id = p_entry and not e.removed;
+  select x.* into r from public.rounds x join public.entries e on e.round_id = x.id where e.id = p_entry and x.vote_from <= now() and x.ends_at > now();
+  if artist is null or r.id is null then raise exception 'The voting on this work is over. Reload the page.'; end if;
+  problem := public.competition_vote_problem(r.id);
+  if problem is not null then raise exception '%', case problem when 'login' then 'Log in to vote.' when 'judge' then 'You are in the jury. Give the works a score instead.'
+    when 'email' then 'Confirm your email address before you vote.' when 'mail' then 'Accounts with a throwaway email address cannot vote.' when 'twin' then 'Another account with your email address has already voted in this round.'
+    else 'Your account is too new to vote. Try again later.' end; end if;
+  if artist = auth.uid() then raise exception 'You cannot vote for your own work.'; end if;
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text));
+  if not p_on then delete from public.votes v where v.entry_id = p_entry and v.voter = auth.uid(); return; end if;
+  if exists (select 1 from public.votes v where v.entry_id = p_entry and v.voter = auth.uid()) then return; end if;
+  if (select count(*) from public.votes v join public.entries e on e.id = v.entry_id where v.round_id = r.id and v.voter = auth.uid() and not e.removed) >= c.votes_each then raise exception 'You have used all your votes. Take one back to vote for another work.'; end if;
+  select * into me from auth.users u where u.id = auth.uid();
+  begin
+    insert into public.ballots (round_id, voter, mailbox, network) values (r.id, me.id, public.competition_mailbox(me.email), public.competition_network(r.salt)) on conflict (round_id, voter) do nothing;
+  exception when unique_violation then raise exception 'Another account with your email address has already voted in this round.'; end;
+  insert into public.votes (entry_id, round_id, voter) values (p_entry, r.id, me.id);
+end $$;
+create or replace function public.score_entry(p_entry uuid, p_score int) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.competition_settle();
+  if not exists (select 1 from public.judges j where j.user_id = auth.uid()) then raise exception 'Only the jury can give scores.'; end if;
+  if not exists (select 1 from public.entries e join public.rounds r on r.id = e.round_id where e.id = p_entry and not e.removed and r.vote_from <= now() and r.ends_at > now()) then raise exception 'The voting on this work is over. Reload the page.'; end if;
+  if exists (select 1 from public.entries e where e.id = p_entry and public.owns_work(e.work_id)) then raise exception 'You cannot score your own work.'; end if;
+  if p_score is null then delete from public.scores s where s.entry_id = p_entry and s.judge = auth.uid(); return; end if;
+  insert into public.scores (entry_id, judge, score) values (p_entry, auth.uid(), p_score) on conflict (entry_id, judge) do update set score = excluded.score;
+end $$;
+
+-- ---- What people can see. Votes are secret until they are counted, and only winners see their place in public. ----
+create or replace function public.competition_file_is_on_show(p_name text) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.works w join public.entries e on e.work_id = w.id join public.rounds r on r.id = e.round_id
+    where w.owner::text = split_part(p_name, '/', 1) and w.file = split_part(p_name, '/', 2) and not e.removed
+      and ((r.vote_from <= now() and r.ends_at > now()) or (r.closed and e.place <= r.winners) or public.publishing_status() = 'owner'))
+$$;
+create or replace function public.competition_state() returns json language plpgsql security definer set search_path = '' as $$
+declare c public.competition; entering public.rounds; voting public.rounds; judge boolean;
+begin
+  perform public.competition_settle();
+  select * into c from public.competition;
+  select * into entering from public.rounds where vote_from > now() order by id limit 1;
+  select * into voting from public.rounds where vote_from <= now() and ends_at > now() order by id limit 1;
+  judge := exists (select 1 from public.judges j where j.user_id = auth.uid());
+  return json_build_object('running', c.running, 'winners', c.winners, 'jury_share', c.jury_share, 'entries_each', c.entries_each, 'votes_each', c.votes_each, 'min_account_hours', c.min_account_hours, 'hang_rounds', c.hang_rounds,
+    'owner', public.publishing_status() = 'owner', 'judge', judge, 'has_jury', exists (select 1 from public.judges),
+    'entering', case when entering.id is not null then json_build_object('round', entering.id, 'until', entering.vote_from, 'count', (select count(*) from public.entries e where e.round_id = entering.id and not e.removed)) end,
+    'voting', case when voting.id is not null then json_build_object('round', voting.id, 'until', voting.ends_at, 'problem', public.competition_vote_problem(voting.id),
+      'can_vote_from', (select u.created_at + make_interval(hours => c.min_account_hours) from auth.users u where u.id = auth.uid()),
+      'works', (select coalesce(json_agg(json_build_object('id', e.id, 'title', w.title, 'artist', w.artist, 'year', w.year, 'medium', w.medium, 'about', w.about, 'file', w.owner || '/' || w.file, 'mine', w.owner = auth.uid(),
+          'voted', exists (select 1 from public.votes v where v.entry_id = e.id and v.voter = auth.uid()), 'score', (select s.score from public.scores s where s.entry_id = e.id and s.judge = auth.uid()))
+          order by md5(e.id::text || coalesce(auth.uid()::text, current_date::text))), '[]')               -- everyone gets another order, so no work is always first
+        from public.entries e join public.works w on w.id = e.work_id where e.round_id = voting.id and not e.removed)) end,
+    'mine', (select coalesce(json_agg(json_build_object('id', e.id, 'work_id', e.work_id, 'title', w.title, 'round', r.id, 'removed', e.removed, 'state', case when r.closed then 'done' when r.vote_from > now() then 'entered' else 'voting' end,
+        'votes', e.votes, 'jury', e.jury, 'points', e.points, 'place', e.place, 'won', coalesce(e.place <= r.winners, false)) order by r.id desc, e.created_at), '[]')
+      from public.entries e join public.works w on w.id = e.work_id join public.rounds r on r.id = e.round_id where w.owner = auth.uid()),
+    'results', (select coalesce(json_agg(json_build_object('round', r.id, 'ended', r.ends_at, 'voters', r.voters, 'judges', r.judges, 'works', (select coalesce(json_agg(json_build_object('id', e.id, 'title', w.title, 'artist', w.artist, 'year', w.year, 'medium', w.medium,
+          'file', w.owner || '/' || w.file, 'votes', e.votes, 'jury', e.jury, 'points', e.points, 'place', e.place) order by e.place), '[]')
+        from public.entries e join public.works w on w.id = e.work_id where e.round_id = r.id and not e.removed and e.place <= r.winners)) order by r.id desc), '[]')
+      from (select * from public.rounds where closed order by id desc limit 10) r));
+end $$;
+-- One line for the home screen
+create or replace function public.competition_now() returns json language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.competition_settle();
+  return (select json_build_object('running', c.running, 'enter_until', (select min(r.vote_from) from public.rounds r where r.vote_from > now()),
+    'vote_until', (select min(r.ends_at) from public.rounds r where r.vote_from <= now() and r.ends_at > now()),
+    'works', (select count(*) from public.entries e join public.rounds r on r.id = e.round_id where r.vote_from <= now() and r.ends_at > now() and not e.removed),
+    'has_results', exists (select 1 from public.rounds r where r.closed)) from public.competition c);
+end $$;
+-- The works that hang in the main gallery, newest winners first. main: the link name of the main gallery, empty when it is this website's own exhibition
+create or replace function public.competition_winners() returns json language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.competition_settle();
+  return json_build_object('main', (select p.slug from public.publications p join public.exhibitions e on e.id = p.exhibition_id where p.is_main and not p.private and public.is_open(p.opens_at, p.closes_at) and public.may_publish(e.owner)),
+    'works', (select coalesce(json_agg(json_build_object('round', x.round_id, 'ended', x.ends_at, 'place', x.place, 'type', x.type, 'title', x.title, 'artist', x.artist, 'year', x.year, 'medium', x.medium, 'about', x.about, 'price', x.price, 'contact', x.contact,
+        'height', x.height, 'file', x.owner || '/' || x.file) order by x.round_id desc, x.place), '[]')
+      from (select e.round_id, e.place, r.ends_at, w.* from public.entries e join public.works w on w.id = e.work_id
+        join (select * from public.rounds o where o.closed and exists (select 1 from public.entries y where y.round_id = o.id and not y.removed and y.place <= o.winners) order by o.id desc limit (select hang_rounds from public.competition)) r on r.id = e.round_id
+        where not e.removed and e.place <= r.winners order by e.round_id desc, e.place limit 24) x));
+end $$;
+
+-- ---- For the gallery owner ----
+create or replace function public.competition_admin() returns json language plpgsql security definer set search_path = '' as $$
+declare voting int;
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  perform public.competition_settle();
+  select r.id into voting from public.rounds r where r.vote_from <= now() and r.ends_at > now() order by r.id limit 1;
+  return json_build_object('settings', (select row_to_json(c) from public.competition c),
+    'judges', (select coalesce(json_agg(json_build_object('id', u.id, 'email', u.email, 'scored', (select count(*) from public.scores s join public.entries e on e.id = s.entry_id where s.judge = u.id and e.round_id = voting and not e.removed)) order by j.added_at), '[]')
+      from public.judges j join auth.users u on u.id = j.user_id),
+    'entries', (select coalesce(json_agg(json_build_object('id', e.id, 'round', e.round_id, 'title', w.title, 'artist', w.artist, 'email', u.email, 'file', w.owner || '/' || w.file, 'removed', e.removed, 'state', case when r.closed then 'won' when r.vote_from > now() then 'entered' else 'voting' end) order by e.round_id desc, e.created_at), '[]')
+      from public.entries e join public.works w on w.id = e.work_id join auth.users u on u.id = w.owner join public.rounds r on r.id = e.round_id
+      where not r.closed or (not e.removed and e.place <= r.winners and r.id in (select o.id from public.rounds o where o.closed order by o.id desc limit 10))),
+    'voters', (select coalesce(json_agg(json_build_object('id', b.voter, 'email', u.email, 'joined', u.created_at, 'counted', b.counted,
+        'same_network', (select count(*) from public.ballots o where o.round_id = b.round_id and o.network = b.network)) order by (select count(*) from public.ballots o where o.round_id = b.round_id and o.network = b.network) desc, b.network, u.created_at desc), '[]')
+      from public.ballots b join auth.users u on u.id = b.voter where b.round_id = voting and exists (select 1 from public.votes v where v.round_id = b.round_id and v.voter = b.voter)));
+end $$;
+-- Settings that are left out keep what they were. They count for the next result, dates that are already set do not move.
+create or replace function public.set_competition(p_running boolean default null, p_time_zone text default null, p_turn_day int default null, p_winners int default null, p_jury_share int default null,
+  p_entries_each int default null, p_votes_each int default null, p_min_account_hours int default null, p_hang_rounds int default null) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  perform public.competition_settle();
+  if p_time_zone is not null and not exists (select 1 from pg_catalog.pg_timezone_names z where z.name = p_time_zone) then p_time_zone := null; end if;
+  update public.competition c set running = coalesce(p_running, c.running), time_zone = coalesce(p_time_zone, c.time_zone), turn_day = coalesce(p_turn_day, c.turn_day), winners = coalesce(p_winners, c.winners),
+    jury_share = coalesce(p_jury_share, c.jury_share), entries_each = coalesce(p_entries_each, c.entries_each), votes_each = coalesce(p_votes_each, c.votes_each),
+    min_account_hours = coalesce(p_min_account_hours, c.min_account_hours), hang_rounds = coalesce(p_hang_rounds, c.hang_rounds) where c.id;
+  perform public.competition_settle();
+end $$;
+create or replace function public.set_judge(p_email text, p_on boolean) returns void language plpgsql security definer set search_path = '' as $$
+declare who uuid;
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  perform public.competition_settle();
+  select u.id into who from auth.users u where lower(u.email) = lower(trim(p_email)) and u.email_confirmed_at is not null order by u.created_at limit 1;
+  if who is null then raise exception 'There is no account with this email address yet. Ask this person to log in once, then add them.'; end if;
+  if p_on then insert into public.judges (user_id) values (who) on conflict do nothing; else delete from public.judges j where j.user_id = who; end if;
+end $$;
+-- Takes a work out, also a winner: the works behind it then move up. Before the votes are counted it can be put back.
+create or replace function public.remove_entry(p_entry uuid, p_removed boolean) returns void language plpgsql security definer set search_path = '' as $$
+declare e public.entries; r public.rounds;
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  perform public.competition_settle();
+  select * into e from public.entries x where x.id = p_entry for update;
+  select * into r from public.rounds x where x.id = e.round_id;
+  if e.id is null or e.removed = p_removed then return; end if;
+  if r.closed and not p_removed then raise exception 'The votes of this round are already counted, so the work cannot be put back.'; end if;
+  update public.entries x set removed = p_removed, place = null where x.id = p_entry;
+  if r.closed then update public.entries x set place = x.place - 1 where x.round_id = r.id and x.place > e.place; end if;
+end $$;
+create or replace function public.set_voter(p_voter uuid, p_counted boolean) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if public.publishing_status() <> 'owner' then raise exception 'Only the gallery owner can do this.'; end if;
+  perform public.competition_settle();
+  update public.ballots b set counted = p_counted from public.rounds r where r.id = b.round_id and b.voter = p_voter and not r.closed;
+end $$;
+
+revoke execute on function public.competition_next_turn(timestamptz), public.competition_count(int), public.competition_settle(), public.competition_mailbox(text), public.competition_network(uuid), public.competition_vote_problem(int),
+  public.enter_competition(uuid), public.withdraw_entry(uuid), public.cast_vote(uuid, boolean), public.score_entry(uuid, int), public.competition_file_is_on_show(text), public.competition_state(), public.competition_now(), public.competition_winners(),
+  public.competition_admin(), public.set_competition(boolean, text, int, int, int, int, int, int, int), public.set_judge(text, boolean), public.remove_entry(uuid, boolean), public.set_voter(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.enter_competition(uuid), public.withdraw_entry(uuid), public.cast_vote(uuid, boolean), public.score_entry(uuid, int),
+  public.competition_admin(), public.set_competition(boolean, text, int, int, int, int, int, int, int), public.set_judge(text, boolean), public.remove_entry(uuid, boolean), public.set_voter(uuid, boolean) to authenticated;
+grant execute on function public.competition_file_is_on_show(text), public.competition_state(), public.competition_now(), public.competition_winners() to anon, authenticated;
+
+drop policy if exists "work files: read what is in the competition" on storage.objects;
+create policy "work files: read what is in the competition" on storage.objects for select to anon, authenticated using (bucket_id = 'works' and public.competition_file_is_on_show(name));
 
 -- The result you see after pressing Run. Empty means: create your account on my.html first, then run this file again.
 select u.email as gallery_owner from public.publishers p join auth.users u on u.id = p.user_id where p.is_owner;

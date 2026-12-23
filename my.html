@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My exhibitions</title>
-<link rel="stylesheet" href="account.css?v=6">
+<link rel="stylesheet" href="account.css?v=8">
 </head>
 <body>
 <main>
-  <div class="bar head"><h1>My exhibitions</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="works.html">My works</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
+  <div class="bar head"><h1>My exhibitions</h1><div class="bar" id="who" hidden><a href="index.html">Home</a><a href="works.html">My works</a><a href="compete.html">Competition</a><span class="small" id="email"></span><button id="out">Log out</button></div></div>
   <p id="msg" role="status">Loading...</p>
 
   <form class="panel" id="login" hidden>
@@ -37,12 +37,12 @@
   </div>
 </main>
 
-<script src="config.js?v=6"></script>
-<script src="cloud.js?v=6"></script>
-<script src="guestbook.js?v=6"></script>
+<script src="config.js?v=8"></script>
+<script src="cloud.js?v=8"></script>
+<script src="guestbook.js?v=8"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=6"></script>
-<script src="account.js?v=6"></script>
+<script src="files.js?v=8"></script>
+<script src="account.js?v=8"></script>
 <script>
 'use strict';
 const linkOf = slug => new URL('gallery.html?show=' + slug, here).href;
@@ -84,7 +84,7 @@ async function view(u) {
   const open = toOpen();
   if (open) { location.replace('editor.html?id=' + open); return; }
   let next = ''; try { next = localStorage.getItem('gallery-next') || ''; localStorage.removeItem('gallery-next'); } catch (e) {}       // another page sent this person here to log in
-  if (/^(works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60})$/.test(next)) { location.replace(next); return; }
+  if (/^(compete\.html|works\.html(\?for=[0-9a-f-]{36})?|editor\.html\?id=[0-9a-f-]{36}|(gallery|lite)\.html\?show=[a-z0-9-]{3,60})$/.test(next)) { location.replace(next); return; }
   try { await list(); say(''); } catch (e) { say(explain(e), true); }
 }
 
