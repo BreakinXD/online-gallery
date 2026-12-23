@@ -94,16 +94,21 @@ canvas{display:block;touch-action:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
+// An address ending in ?show=some-name opens an exhibition that was published online (cloud.js).
 // Files added in the editor are kept in this browser; in preview mode they are used instead of files on the site.
 const PREVIEW = {};
-const U = p => { try { return PREVIEW[p] || PREVIEW[decodeURIComponent(p)] || p; } catch (e) { return p; } };
+const SHOW = location.search.indexOf('preview') >= 0 ? '' : CLOUD.show;
+const U = p => { const other = SHOW ? 'data:,' : p; try { return PREVIEW[p] || PREVIEW[decodeURIComponent(p)] || other; } catch (e) { return other; } };   // an online exhibition only uses its own files
 function loadPreviewFiles() {
+  try { Object.assign(PREVIEW, JSON.parse(localStorage.getItem(CLOUD.filesKey) || '{}')); } catch (e) {}   // files already saved online
   return new Promise(res => {
     try {
-      const rq = indexedDB.open('gallery-editor', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('files'); rq.onerror = () => res();
+      const rq = indexedDB.open(CLOUD.dbName, 1); rq.onupgradeneeded = () => rq.result.createObjectStore('files'); rq.onerror = () => res();
       rq.onsuccess = () => {
         const c = rq.result.transaction('files').objectStore('files').openCursor();
         c.onsuccess = () => { const cur = c.result; if (cur) { PREVIEW[cur.key] = URL.createObjectURL(cur.value.blob); cur.continue(); } else res(); };
@@ -119,10 +124,19 @@ function loadData() {
     window.ART = d.art || [];
   };
   if (location.search.indexOf('preview') >= 0) {
-    try { const d = JSON.parse(localStorage.getItem('gallery-draft')); if (d && d.rooms) { set(d); return loadPreviewFiles(); } } catch (e) {}
+    try { const d = JSON.parse(localStorage.getItem(CLOUD.draftKey)); if (d && d.rooms) { set(d); return loadPreviewFiles(); } } catch (e) {}
   }
+  if (SHOW) return new Promise(res => CLOUD.load(SHOW, (message, d, files) => {
+    if (message) return showMessage(message);        // not open yet, closed, or not found: there is nothing to walk through
+    Object.assign(PREVIEW, files); set(d); res();
+  }));
   return fetch('exhibition.json?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('no json'); return r.json(); }).then(set)
     .catch(() => new Promise(res => { const s = document.createElement('script'); s.src = 'exhibition.js?v=' + Date.now(); s.onload = res; s.onerror = res; document.head.appendChild(s); }));
+}
+function showMessage(t) {
+  const box = document.querySelector('#start div'), h = document.createElement('h1'), p = document.createElement('p');
+  h.textContent = 'Online Gallery'; p.textContent = t; box.textContent = ''; box.append(h, p);
+  ['room', 'qualHud', 'map'].forEach(i => { document.getElementById(i).hidden = true; });
 }
 loadData().then(startGallery);
 
@@ -385,7 +399,7 @@ function addWallWork(a, i) {
   };
   if (video && a.video) {
     const v = document.createElement('video');
-    v.loop = true; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+    v.crossOrigin = 'anonymous'; v.loop = true; v.muted = true; v.playsInline = true; v.preload = 'metadata';
     v.addEventListener('loadedmetadata', () => {
       refit(...dims(a, v.videoWidth / v.videoHeight));
       const vt = new THREE.VideoTexture(v); vt.minFilter = THREE.LinearFilter; vt.generateMipmaps = false;
@@ -626,7 +640,7 @@ function pad(s) {                              // soft generated test sound (a s
   });
 }
 function playlist(s, tracks) {                 // plays the room's files one after another, then starts again
-  const el = new Audio(); el.preload = 'none'; let n = 0; el.src = U(tracks[0]);
+  const el = new Audio(); el.crossOrigin = 'anonymous'; el.preload = 'none'; let n = 0; el.src = U(tracks[0]);
   el.addEventListener('ended', () => { n = (n + 1) % tracks.length; el.src = U(tracks[n]); el.play().catch(() => {}); });
   AC.createMediaElementSource(el).connect(s.out); s.el = el;
 }
@@ -730,7 +744,7 @@ function startNet() {
     try {
       const cfg = {appId: 'gallery:' + location.host + location.pathname.replace(/[^/]*$/, ''), identity: 'none'};
       if (EXHIBITION.trackers) cfg.relayConfig = {urls: EXHIBITION.trackers};
-      const room = Trystero.joinRoom(cfg, preview ? 'preview' : 'main'), pos = room.makeAction('pos'), rel = room.makeAction('rel');
+      const room = Trystero.joinRoom(cfg, preview ? 'preview' : SHOW ? 'show-' + SHOW : 'main'), pos = room.makeAction('pos'), rel = room.makeAction('rel');
       const msg = () => ({i: myId, n: myName, x: +cam.position.x.toFixed(2), z: +cam.position.z.toFixed(2), y: +yaw.toFixed(2)});
       netSend = d => pos.send(d); relSend = d => rel.send(d);
       pos.onMessage(onPos); rel.onMessage(onRel);

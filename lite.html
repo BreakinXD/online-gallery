@@ -52,10 +52,12 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
 <div id="list"></div>
 
 <script src="support.js"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
 <script>
 (function () {
   'use strict';
-  var preview = location.search.indexOf('preview') >= 0, files = {}, waiting = [];
+  var preview = location.search.indexOf('preview') >= 0, files = {}, waiting = [], slug = preview ? '' : CLOUD.show;
   function $(id) { return document.getElementById(id); }
   function add(parent, tag, cls, text) {
     var e = document.createElement(tag);
@@ -64,12 +66,13 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
     parent.appendChild(e); return e;
   }
   function has(v) { return v !== undefined && v !== null && v !== '' && v !== '-'; }     // '-' means "nothing to say" on a label
-  function url(p) { try { return files[p] || files[decodeURIComponent(p)] || p; } catch (e) { return p; } }
+  function url(p) { var other = slug ? 'data:,' : p; try { return files[p] || files[decodeURIComponent(p)] || other; } catch (e) { return other; } }   // an online exhibition only uses its own files
 
   // ---- Data: the editor's draft in preview mode, otherwise exhibition.json, otherwise exhibition.js ----
   function loadFiles(done) {                      // files added in the editor but not published yet
+    try { files = JSON.parse(localStorage.getItem(CLOUD.filesKey)) || {}; } catch (e) {}     // files already saved online
     try {
-      var rq = indexedDB.open('gallery-editor', 1);
+      var rq = indexedDB.open(CLOUD.dbName, 1);
       rq.onupgradeneeded = function () { rq.result.createObjectStore('files'); };
       rq.onerror = function () { done(); };
       rq.onsuccess = function () {
@@ -82,8 +85,15 @@ a:focus{outline:3px solid #6aa7ff;outline-offset:2px}
   function load() {
     var d;
     if (preview) {
-      try { d = JSON.parse(localStorage.getItem('gallery-draft')); } catch (e) {}
+      try { d = JSON.parse(localStorage.getItem(CLOUD.draftKey)); } catch (e) {}
       if (d && d.rooms) { $('draft').style.display = 'block'; loadFiles(function () { show(d); }); return; }
+    }
+    if (slug) {
+      CLOUD.load(slug, function (message, e, f) {
+        if (message) { $('mode').style.display = 'none'; $('msg').innerHTML = ''; $('msg').appendChild(document.createTextNode(message)); return; }
+        files = f; show(e);
+      });
+      return;
     }
     var x = new XMLHttpRequest();
     x.onreadystatechange = function () {
