@@ -23,6 +23,8 @@ A first-person 3D gallery that runs in the browser, and an editor to build exhib
 - `supabase/schema.sql`: sets up the database and its privacy rules
 - `ROADMAP.md`: the plan
 
+**When you change** `config.js`, `cloud.js`, `support.js`, `files.js`, `account.js` or `account.css`: raise the number in `?v=5` behind these names in all `.html` files. Browsers keep files for about ten minutes, and without a new number a new page can run with an old script and get stuck.
+
 ## Controls
 
 - W A S D: walk (Shift to walk faster). Mouse: look around. Touch screens: drag to look, use the buttons to walk.

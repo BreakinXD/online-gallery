@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Online Gallery (demo)</title>
 <!-- Browsers that cannot run the 3D gallery go straight to the simple version -->
-<script src="support.js"></script>
+<script src="support.js?v=5"></script>
 <script>if (window.canRun3D && !canRun3D()) location.replace('lite.html' + location.search);</script>
 <style>
 *{box-sizing:border-box}
@@ -95,8 +95,8 @@ canvas{display:block;touch-action:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="GLTFLoader.js"></script>
-<script src="config.js"></script>
-<script src="cloud.js"></script>
+<script src="config.js?v=5"></script>
+<script src="cloud.js?v=5"></script>
 <script>
 'use strict';
 // ---- Data: exhibition.json (written by editor.html). A draft from the editor is shown when the address ends in ?preview=1. ----
