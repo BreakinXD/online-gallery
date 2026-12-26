@@ -1,5 +1,5 @@
 // Visitors who are in the gallery at the same time: names, looks, the figures, meeting each other through net.js, and the chat.
-// Used by gallery.html, after three.js. There is no server, so every browser checks what it receives from the others.
+// Used by gallery.html, after three.js. No server checks anything, so every browser checks what it receives from the others.
 const VISITORS = (function () {
   'use strict';
   const LIMIT = 20;                             // people in one group, you included. The next one starts group 2
@@ -137,7 +137,7 @@ const VISITORS = (function () {
   }
 
   // ---- Meeting the others: every browser connects to the others directly. ----
-  // o: {config, room, code, group, name, look, where(): {x, z, y}, changed(), moved(group), said({id, label, text}) or nothing when there is no chat}
+  // o: {config, room, code, group, name, look, where(): {x, z, y}, changed(), moved(group), said({id, label, text}) or nothing when there is no chat, backup: {url, key} or nothing}
   // Not everyone is connected to everyone, so chat messages are passed on by others. To stop them from changing a message or inventing one,
   // every message is signed with a key that is made for this visit, and a visitor's id is calculated from that key.
   const KEY = {name: 'ECDSA', namedCurve: 'P-256'}, SIGN = {name: 'ECDSA', hash: 'SHA-256'};
@@ -147,10 +147,30 @@ const VISITORS = (function () {
     let left = most, at = performance.now();
     return () => { const t = performance.now(); left = Math.min(most, left + (t - at) / 1000 * perSecond); at = t; if (left < 1) return false; left--; return true; };
   }
+  // ---- The backup route: some networks do not let two browsers connect directly. Then what they say goes through Supabase Realtime, which passes it on and keeps nothing. ----
+  function backup(o, topic, ready, heard) {      // o: {url, key} of the Supabase project
+    let ws, beat, again, ref = 0, tries = 0, closed = false, open = false;
+    const put = (event, payload, to) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({topic: to || topic, event, payload, ref: String(++ref), join_ref: '1'})); };
+    function connect() {
+      const w = ws = new WebSocket(o.url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(o.key) + '&vsn=1.0.0');
+      ref = 0;
+      w.onopen = () => { put('phx_join', {config: {broadcast: {self: false, ack: false}, presence: {key: ''}, private: false}}); beat = setInterval(() => put('heartbeat', {}, 'phoenix'), 25000); };
+      w.onmessage = e => {
+        let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (!m || m.topic !== topic) return;
+        if (m.event === 'broadcast' && m.payload) heard(m.payload.event, m.payload.payload);
+        else if (m.event === 'phx_reply' && m.ref === '1') { if (m.payload && m.payload.status === 'ok') { open = true; tries = 0; ready(); } else w.close(); }
+        else if (m.event === 'phx_error' || m.event === 'phx_close') w.close();
+      };
+      w.onclose = () => { clearInterval(beat); open = false; if (!closed) again = setTimeout(connect, Math.min(60000, 2000 * 2 ** tries++) * (0.5 + Math.random())); };
+    }
+    connect();
+    return {get open() { return open; }, say: (event, payload) => { if (open) put('broadcast', {type: 'broadcast', event, payload}); }, close() { closed = true; clearTimeout(again); ws.close(); }};
+  }
   function meet(o) {
     let myId = '', keys = null, myKey = '', code = o.code || '', alone = false, place = '', lastSeq = 0, mine = budget(4, 0.35), myLast = {}, heard, lines, tellChat, queue = Promise.resolve();
     const now = () => performance.now();
     let room, seen, direct, knows, gone, since, group = 0, send, pass, lastKey = '', lastAt = 0, labels = '';
+    let spare = null, others = {}, saidAt = 0, saidKey = '', heardKey = '';                  // the backup route, and who is on it: {id: {hears: who they hear without it, at}}
     const api = {name: o.name, look: safeLook(o.look), label: o.name, get id() { return myId; }, get group() { return group; }, get code() { return code; }, get ready() { return !!room; }, list: () => list};
     let list = [];                               // who is shown: {id, label, look, x, z, y}
     const num = v => typeof v === 'number' && isFinite(v);
@@ -161,7 +181,7 @@ const VISITORS = (function () {
     // For counting who is here: someone we are connected to, or someone at least two neighbours are connected to. So one cheater cannot make a gallery look full.
     const real = v => v.via === 'direct' || Object.values(knows).filter(k => k.includes(v.id)).length > 1;
     function refresh() {
-      list = Object.values(seen).sort((a, b) => (a.via === 'relay') - (b.via === 'relay') || order(a, b)).slice(0, LIMIT - 1).sort(order);       // if there are too many, the ones we are connected to come first
+      list = Object.values(seen).sort((a, b) => (a.via !== 'direct') - (b.via !== 'direct') || order(a, b)).slice(0, LIMIT - 1).sort(order);       // if there are too many, the ones we are connected to come first
       const count = Object.create(null);
       list.concat({id: myId, name: api.name, since}).sort(order).forEach(v => {
         const k = sameName(v.name), n = count[k] = (count[k] || 0) + 1, label = n > 1 ? v.name + ' (' + n + ')' : v.name;
@@ -173,10 +193,11 @@ const VISITORS = (function () {
     function see(d, via) {                       // messages from others are never trusted
       if (!d || typeof d !== 'object' || !/^[a-z0-9]{1,12}$/.test(d.i) || d.i === myId || ![d.x, d.z, d.y].every(num) || Math.abs(d.x) > 500 || Math.abs(d.z) > 500 || Math.abs(d.y) > 1e6) return false;
       let v = seen[d.i];
-      if (via === 'relay' && (gone[d.i] > now() || v && v.via === 'direct' && now() - v.seen < 3000)) return false;
+      if (via === 'relay' && gone[d.i] > now() || via !== 'direct' && v && v.via === 'direct' && now() - v.seen < 3000) return false;
+      if (via === 'backup' && v && v.via === 'relay' && now() - v.seen < 3000) return false;
       if (!v) {
         if (Object.keys(seen).length >= LIMIT * 2) {              // a direct visitor always goes before one we only heard about
-          const r = via === 'direct' && Object.values(seen).find(q => q.via === 'relay'); if (!r) return false; delete seen[r.id];
+          const r = via === 'direct' && Object.values(seen).find(q => q.via !== 'direct'); if (!r) return false; delete seen[r.id];
         }
         v = seen[d.i] = {id: d.i, name: 'Guest', look: safeLook(''), since: now() - (num(d.a) ? Math.max(0, d.a) * 1000 : 0)};
       }
@@ -184,8 +205,34 @@ const VISITORS = (function () {
       if (v.rawLook !== d.l) { v.rawLook = d.l; v.look = safeLook(d.l); }
       v.x = d.x; v.z = d.z; v.y = d.y; v.seen = now(); v.via = via; refresh(); return true;
     }
+    // Everyone says hello on the backup route, with a list of who they hear without it. Only when someone does not hear me do I send my position there too, so it costs little.
+    const unheard = () => Object.values(others).some(q => !q.hears.includes(myId));
+    async function openSpare(r) {
+      const name = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes(o.config.appId + '\n' + place))).slice(0, 16), b => b.toString(16).padStart(2, '0')).join('');      // so the code of a private room is not in it
+      if (r !== room) return; const may = budget(60, 40), mayChat = budget(25, 9);
+      const s = spare = backup(o.backup, 'realtime:gallery-' + name, () => { saidAt = -1e9; }, (event, d) => {
+        if (r !== room || s !== spare || !d || typeof d !== 'object' || !may()) return;
+        if (event === 'chat') { if (o.said && mayChat()) queue = queue.then(() => hear(d, 'backup', r)).catch(() => {}); return; }
+        if (typeof d.i !== 'string' || !/^[a-z0-9]{1,12}$/.test(d.i) || d.i === myId) return;
+        if (event === 'bye') { delete others[d.i]; if (seen[d.i] && seen[d.i].via === 'backup') { gone[d.i] = now() + 15000; delete seen[d.i]; refresh(); } return; }
+        if (event !== 'here' || !Array.isArray(d.h) || !others[d.i] && Object.keys(others).length >= LIMIT * 2) return;
+        others[d.i] = {hears: d.h.slice(0, LIMIT * 2), at: now()}; see(d, 'backup');
+      });
+    }
+    function closeSpare() { if (spare) { spare.say('bye', {i: myId}); spare.close(); } spare = null; others = {}; }
+    if (o.backup) {
+      addEventListener('pagehide', () => { if (spare) spare.say('bye', {i: myId}); });
+      setInterval(() => {
+        if (!spare || !spare.open) return; const t = now(), n = Object.keys(others).length + 1;
+        Object.keys(others).forEach(i => { if (t - others[i].at > 100000) delete others[i]; });
+        const h = Object.values(seen).filter(v => v.via !== 'backup').map(v => v.id).sort(), m = me(), hk = h.join(), key = [m.x, m.z, m.y, m.l].join(), step = Math.max(500, n * n * 20);      // the more people, the slower, because every message goes to all of them
+        const wait = unheard() ? key !== saidKey || hk !== heardKey ? step : Math.max(4000, step) : hk !== heardKey ? Math.max(2000, step) : 30000;
+        if (t - saidAt < wait - 50) return;
+        saidAt = t; saidKey = key; heardKey = hk; spare.say('here', Object.assign(m, {h}));
+      }, 250);
+    }
     function join(n) {
-      if (room) room.leave();
+      if (room) room.leave(); closeSpare();
       group = n; seen = Object.create(null); direct = {}; knows = {}; gone = Object.create(null); heard = Object.create(null); lines = {}; since = now(); lastKey = '';
       place = o.room + (code ? '~' + code : '') + (n > 1 ? '-' + n : '');
       const r = room = Trystero.joinRoom(code ? Object.assign({password: code}, o.config) : o.config, place), pos = r.makeAction('pos'), rel = r.makeAction('rel');
@@ -208,6 +255,7 @@ const VISITORS = (function () {
           queue = queue.then(() => hear(d, p, r)).catch(() => {});
         });
       }
+      if (o.backup) openSpare(r).catch(() => {});
       r.onPeerJoin(c => { if (r === room) send(me(), c.peerId); });
       r.onPeerLeave(c => { if (r !== room) return; const i = direct[c.peerId]; delete direct[c.peerId]; delete knows[c.peerId]; delete lines[c.peerId]; if (i) { gone[i] = now() + 15000; delete seen[i]; refresh(); } });
       refresh();
@@ -235,7 +283,7 @@ const VISITORS = (function () {
       myLast = {text, at: now()};
       const q = lastSeq = Math.max(lastSeq + 1, Date.now()), s = to64(await crypto.subtle.sign(SIGN, keys.privateKey, bytes(place + '\n' + q + '\n' + text)));
       if (r !== room) return 'You just changed rooms. Send it again.';
-      Object.keys(direct).forEach(p => tellChat({k: myKey, q, t: text, s}, p)); o.said({id: myId, label: api.label, text, me: true}); return '';
+      const line = {k: myKey, q, t: text, s}; Object.keys(direct).forEach(p => tellChat(line, p)); if (spare && unheard()) spare.say('chat', line); o.said({id: myId, label: api.label, text, me: true}); return '';
     };
     // Changing rooms: a code for a private room with friends, or no code for everyone
     api.go = (c, n) => { code = c || ''; alone = !code && n > 1; if (room) join(n || 1); };
@@ -245,7 +293,7 @@ const VISITORS = (function () {
     })();
     setInterval(() => {
       if (!room) return; const t = now(); let old = false;
-      Object.values(seen).forEach(v => { if (t - v.seen > (v.via === 'relay' ? 6000 : 12000)) { delete seen[v.id]; old = true; } }); if (old) refresh();
+      Object.values(seen).forEach(v => { if (t - v.seen > (v.via === 'relay' ? 6000 : v.via === 'backup' ? 30000 : 12000)) { delete seen[v.id]; old = true; } }); if (old) refresh();
       // Everyone who came before me fills this group: try the next one. Only just after arriving, so nobody is moved during a visit.
       if (t - since < 25000 && group < 50 && Object.values(seen).filter(v => order(v, {since, id: myId}) < 0 && real(v)).length >= LIMIT) { join(group + 1); if (o.moved) o.moved(group); return; }
       if (alone && t - since > 15000) { alone = false; if (!Object.keys(seen).length) { join(1); if (o.moved) o.moved(1); return; } }      // an invite to a group that is empty by now
