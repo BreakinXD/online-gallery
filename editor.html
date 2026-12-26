@@ -134,10 +134,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
-<script src="config.js?v=11"></script>
-<script src="cloud.js?v=11"></script>
+<script src="config.js?v=12"></script>
+<script src="cloud.js?v=12"></script>
 <script src="supabase.js"></script>
-<script src="files.js?v=11"></script>
+<script src="files.js?v=12"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -669,7 +669,7 @@ function delRoom() {
 const spaces = {};                              // model file -> its floors and wall lines, in the positions of the file
 let threeReady = null;
 const loadScript = src => new Promise((res, rej) => { const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = () => rej(new Error('The 3D code could not be loaded. Check your connection and try again.')); document.head.appendChild(e); });
-function needThree() { return threeReady || (threeReady = loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js').then(() => loadScript('GLTFLoader.js')).then(() => loadScript('blender.js?v=11')).catch(e => { threeReady = null; throw e; })); }
+function needThree() { return threeReady || (threeReady = loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js').then(() => loadScript('GLTFLoader.js')).then(() => loadScript('blender.js?v=12')).catch(e => { threeReady = null; throw e; })); }
 async function readSpace(blob, room) {             // room: its size and turn
   await needThree(); const buf = await blob.arrayBuffer();
   const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(buf, '', res, e => rej(new Error('This model could not be read: ' + (e && e.message || e)))));
